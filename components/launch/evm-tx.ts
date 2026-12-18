@@ -42,15 +42,19 @@ export async function waitEvmReceipt(rpcUrl: string, hash: string): Promise<{ co
   throw new Error("the transaction was not confirmed in this browser");
 }
 
-export async function sendListingFee(provider: Eip1193, from: string, chain: ListingChain): Promise<string> {
+export async function sendEvmValue(provider: Eip1193, from: string, chain: ListingChain, wei: bigint): Promise<string> {
   const meta = CHAIN_META[chain];
-  if (meta.chainId === null || !meta.rpc) throw new Error("this chain does not take an EVM listing fee");
+  if (meta.chainId === null || !meta.rpc) throw new Error("this chain does not take an EVM transfer");
   await switchEvmChain(provider, meta.chainId);
   const hash = await provider.request({
     method: "eth_sendTransaction",
-    params: [{ from, to: DEFAULT_EVM_FEE_WALLET, value: `0x${LISTING_FEE_EVM_WEI.toString(16)}` }],
+    params: [{ from, to: DEFAULT_EVM_FEE_WALLET, value: `0x${wei.toString(16)}` }],
   });
   if (typeof hash !== "string" || !hash.startsWith("0x")) throw new Error("the wallet did not return a transaction hash");
   await waitEvmReceipt(meta.rpc, hash);
   return hash;
+}
+
+export async function sendListingFee(provider: Eip1193, from: string, chain: ListingChain): Promise<string> {
+  return sendEvmValue(provider, from, chain, LISTING_FEE_EVM_WEI);
 }

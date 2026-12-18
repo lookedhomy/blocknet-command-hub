@@ -76,8 +76,7 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
   const from = assetById(fromId);
   const to = assetById(toId);
   const rail = from && to ? quoteRail(from, to) : null;
-  const taker = session && from && session.family === from.family ? session.address : null;
-  const dest = session && to && session.family === to.family && from && session.family !== from.family ? session.address : null;
+  const canBuild = Boolean(session && from && session.family === from.family);
   const usdtAmount = Number(usdt);
   const fill = fillAsks(asks, usdtAmount);
 
@@ -90,8 +89,6 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
     const controller = new AbortController();
     const handle = window.setTimeout(() => {
       const params = new URLSearchParams({ from: from.id, to: to.id, amount });
-      if (taker) params.set("taker", taker);
-      if (dest) params.set("dest", dest);
       setPending(true);
       void fetch(`/api/dex/quote?${params.toString()}`, { cache: "no-store", signal: controller.signal })
         .then(async (response) => {
@@ -118,21 +115,40 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
       window.clearTimeout(handle);
       controller.abort();
     };
-  }, [active, from, to, rail, amount, taker, dest]);
+  }, [active, from, to, rail, amount]);
 
   async function sign() {
-    if (!quote || !session) return;
+    if (!session || !from || !to) return;
     setSignNote(null);
+    const taker = session.family === from.family ? session.address : null;
+    const dest = session.family === to.family && session.family !== from.family ? session.address : null;
+    const params = new URLSearchParams({ from: from.id, to: to.id, amount });
+    if (taker) params.set("taker", taker);
+    if (dest) params.set("dest", dest);
+    let built: DexQuote;
     try {
-      if (quote.execution === "jupiter" && quote.solanaTransaction && quote.requestId) {
+      const response = await fetch(`/api/dex/quote?${params.toString()}`, { cache: "no-store" });
+      const body: unknown = await response.json();
+      if (!isQuotePayload(body)) {
+        const message = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : "quote failed";
+        throw new Error(message);
+      }
+      built = body.quote;
+      setQuote(built);
+    } catch (error) {
+      setSignNote(error instanceof Error ? error.message : "the build quote failed");
+      return;
+    }
+    try {
+      if (built.execution === "jupiter" && built.solanaTransaction && built.requestId) {
         const signer = asSolanaSigner(session.lookup());
         if (!signer || session.family !== "solana") throw new Error("connect the Solana wallet that should sign this swap");
-        const transaction = VersionedTransaction.deserialize(bytesFromBase64(quote.solanaTransaction));
+        const transaction = VersionedTransaction.deserialize(bytesFromBase64(built.solanaTransaction));
         const signed = await signer.signTransaction(transaction);
         const response = await fetch("/api/dex/execute", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ signedTransaction: bytesToBase64(signed.serialize()), requestId: quote.requestId }),
+          body: JSON.stringify({ signedTransaction: bytesToBase64(signed.serialize()), requestId: built.requestId }),
         });
         const body: unknown = await response.json();
         const row = body && typeof body === "object" ? (body as { ok?: boolean; signature?: string; error?: string }) : {};
@@ -140,11 +156,15 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
         setSignNote(row.signature ? `Landed ${row.signature}` : "The wallet signed and Jupiter accepted the transaction.");
         return;
       }
-      if (quote.execution === "evm" && quote.evmCall) {
+      if (built.execution === "evm" && built.evmCall) {
         const provider = asEip1193(session.lookup());
         if (!provider || session.family !== "evm") throw new Error("connect the EVM wallet that should sign this swap");
-        const hash = await sendEvmCall(provider, session.address, quote.evmCall);
+        const hash = await sendEvmCall(provider, session.address, built.evmCall);
         setSignNote(`Submitted ${hash}. The wallet broadcast this exact quote transaction.`);
+        return;
+      }
+      if (built.btcPsbt) {
+        setSignNote("Native BTC quote. Copy the unchanged PSBT below. This hub does not broadcast it.");
         return;
       }
       throw new Error("this quote has no transaction for the connected wallet");
@@ -252,7 +272,6 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
               </ul>
             ) : null}
             {quote.note ? <p className="note">{quote.note}</p> : null}
-            {quote.executable ? <button className="refresh" type="button" onClick={() => void sign()}>Sign in wallet</button> : null}
             {quote.btcPsbt ? (
               <button
                 className="refresh"
@@ -264,9 +283,10 @@ export function TradeView({ active, asks }: { active: boolean; asks: Level[] }) 
                 {copied ? "PSBT copied" : "Copy unchanged BTC PSBT"}
               </button>
             ) : null}
-            {signNote ? <p className="note">{signNote}</p> : null}
           </div>
         ) : null}
+        {canBuild ? <button className="refresh" type="button" onClick={() => void sign()}>Build and sign in wallet</button> : null}
+        {signNote ? <p className="note">{signNote}</p> : null}
       </section>
 
       <section className="panel">

@@ -45,7 +45,7 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
   const [error, setError] = useState<string | null>(null);
   const [session, setSession] = useState<WalletSession | null>(null);
   const canQuote = facts.decimals !== null && facts.found;
-  const taker = session && ((facts.chain === "solana" && session.family === "solana") || (facts.chain !== "solana" && session.family === "evm")) ? session.address : null;
+  const canBuild = Boolean(session && ((facts.chain === "solana" && session.family === "solana") || (facts.chain !== "solana" && session.family === "evm")));
 
   useEffect(() => {
     if (!canQuote || facts.decimals === null) return;
@@ -59,7 +59,6 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
         decimals: String(facts.decimals),
         symbol: facts.symbol,
       });
-      if (taker) params.set("taker", taker);
       void fetch(`/api/dex/quote/listed?${params.toString()}`, { cache: "no-store" })
         .then(async (response) => {
           const body: unknown = await response.json();
@@ -75,29 +74,51 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
         .catch((err: unknown) => setError(err instanceof Error ? err.message : "quote failed"));
     }, 500);
     return () => window.clearTimeout(handle);
-  }, [amount, canQuote, facts.address, facts.chain, facts.decimals, facts.symbol, quote, side, taker]);
+  }, [amount, canQuote, facts.address, facts.chain, facts.decimals, facts.symbol, quote, side]);
 
   async function sign() {
-    if (!result || !session) return;
+    if (!session || facts.decimals === null) return;
+    const params = new URLSearchParams({
+      chain: facts.chain,
+      token: facts.address,
+      side,
+      quote,
+      amount,
+      decimals: String(facts.decimals),
+      symbol: facts.symbol,
+      taker: session.address,
+    });
+    let built: DexQuote;
     try {
-      if (result.execution === "jupiter" && result.solanaTransaction && result.requestId) {
+      const response = await fetch(`/api/dex/quote/listed?${params.toString()}`, { cache: "no-store" });
+      const body: unknown = await response.json();
+      const row = body && typeof body === "object" ? (body as { ok?: boolean; quote?: DexQuote; error?: string }) : {};
+      if (!row.ok || !row.quote) throw new Error(row.error ?? "quote failed");
+      built = row.quote;
+      setResult(built);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "the build quote failed");
+      return;
+    }
+    try {
+      if (built.execution === "jupiter" && built.solanaTransaction && built.requestId) {
         const signer = asSolanaSigner(session.lookup());
         if (!signer) throw new Error("connect the Solana wallet that should sign");
-        const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(result.solanaTransaction), (char) => char.charCodeAt(0)));
+        const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(built.solanaTransaction), (char) => char.charCodeAt(0)));
         const signed = await signer.signTransaction(tx);
         let binary = "";
         for (const byte of signed.serialize()) binary += String.fromCharCode(byte);
-        const response = await fetch("/api/dex/execute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ signedTransaction: btoa(binary), requestId: result.requestId }) });
+        const response = await fetch("/api/dex/execute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ signedTransaction: btoa(binary), requestId: built.requestId }) });
         const body: unknown = await response.json();
         const row = body && typeof body === "object" ? (body as { ok?: boolean; error?: string; signature?: string }) : {};
         if (!row.ok) throw new Error(row.error ?? "Jupiter did not land the swap");
         setError(row.signature ? `Landed ${row.signature}` : "Signed and submitted.");
         return;
       }
-      if (result.execution === "evm" && result.evmCall) {
+      if (built.execution === "evm" && built.evmCall) {
         const provider = asEip1193(session.lookup());
         if (!provider || session.family !== "evm") throw new Error("connect the EVM wallet that should sign");
-        const hash = await sendEvmCall(provider, session.address, result.evmCall);
+        const hash = await sendEvmCall(provider, session.address, built.evmCall);
         setError(`Submitted ${hash}`);
         return;
       }
@@ -127,7 +148,7 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
         <div data-testid="token-quote">
           <p className="price">{formatBaseUnits(result.outAmount, result.outDecimals)} <span className="unit">{result.outSymbol}</span></p>
           <p className="badge" data-testid="token-fee">{result.integratorLabel}</p>
-          {result.executable ? <button className="refresh" type="button" onClick={() => void sign()}>Sign in wallet</button> : null}
+          {canBuild ? <button className="refresh" type="button" onClick={() => void sign()}>Build and sign in wallet</button> : null}
         </div>
       ) : null}
       {!canQuote ? <p className="warn">Decimals were not read from the chain, so this page will not build a swap.</p> : null}

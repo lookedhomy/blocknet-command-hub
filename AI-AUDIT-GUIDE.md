@@ -12,7 +12,9 @@ Source: [https://github.com/lookedhomy/blocknet-command-hub](https://github.com/
 | `lib/dex/catalog.ts` | The only assets a quote can name. Mints and LI.FI chain/token ids are constants |
 | `lib/dex/approval.ts` | Unlimited ERC-20 `approve` detection and PSBT prefix `70736274` |
 | `lib/server/dex-quote.ts` | Jupiter and LI.FI requests, fee echo, stripping of transactions on browse quotes, 20s cache capped at 64 entries, 32 in-flight lookups, 1.5s upstream spacing |
-| `lib/server/rate-limit.ts` | Sliding window for quote (20/minute), execute (8/minute), verify (12), listing writes (6), and aggregator reads (60), capped at 2,000 client addresses |
+| `lib/server/rate-limit.ts` | Per-route buckets. A missing client IP uses one of 32 slots for that route. Quote 20/minute, execute 8, verify 12, listing writes 6, public reads 40, aggregator reads 60 |
+| `lib/milestones.ts` | $1M–$5M prices from emitted supply, and sell-wall USDT only when the visible book reaches the price |
+| `components/TradeView.tsx` | Preview quotes omit the wallet. Build and sign is the request that sends it |
 | `app/api/dex/quote/route.ts` | Reads `from`, `to`, `amount`, `taker`, `dest` only. Fee wallets come from the server environment. Rate limited |
 | `app/api/dex/quote/listed/route.ts` | Same-chain quote for one validated token address against native coin or USDC |
 | `lib/listings/model.ts` | Address, name, symbol, and website checks. Angle brackets and control characters are stripped |

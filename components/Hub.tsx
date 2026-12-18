@@ -175,7 +175,7 @@ export function Hub({ initial }: { initial: Overview }) {
         {tab === "markets" ? <MarketsView bntPrice={overview.market.data?.price ?? null} /> : null}
       </div>
       <div id={`${baseId}-panel-mining`} role="tabpanel" aria-labelledby={`${baseId}-mining`} hidden={tab !== "mining"}>
-        <MiningView pool={overview.pool} derived={overview.derived} height={overview.chain.data?.height ?? null} />
+        <MiningView pool={overview.pool} derived={overview.derived} height={overview.chain.data?.height ?? null} emitted={overview.chain.data?.emitted ?? null} />
       </div>
       <div id={`${baseId}-panel-faraday`} role="tabpanel" aria-labelledby={`${baseId}-faraday`} hidden={tab !== "faraday"}>
         <FaradayView derived={overview.derived} observedAt={overview.chain.fetchedAt} />

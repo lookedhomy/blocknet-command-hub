@@ -1,5 +1,6 @@
 import { inspectToken } from "@/lib/server/token-read";
-import { RATE_WINDOW_MS, VERIFY_LIMIT, clientAddress, slidingWindow } from "@/lib/server/rate-limit";
+import { gate } from "@/lib/server/gate";
+import { VERIFY_LIMIT } from "@/lib/server/rate-limit";
 import { isListingChain, normalizeAddress, tokenName, tokenSymbol } from "@/lib/listings/model";
 import { NextResponse } from "next/server";
 
@@ -12,8 +13,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const limit = slidingWindow(`verify:${clientAddress(request.headers)}`, VERIFY_LIMIT, RATE_WINDOW_MS);
-  if (!limit.allowed) return NextResponse.json({ ok: false, error: "too many token checks" }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limit.retryAfterSec) } });
+  const limited = gate(request, "listings-verify", VERIFY_LIMIT);
+  if (limited) return limited;
   let body: unknown;
   try {
     body = await request.json();

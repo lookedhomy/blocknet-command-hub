@@ -156,6 +156,7 @@ h1 {
 .flat { color: var(--muted); }
 .meta-row { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--muted); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .note { margin: 10px 0 0; color: var(--amber); font-size: 13px; }
+pre.sub { white-space: pre-wrap; overflow-wrap: anywhere; }
 .safety { margin: 8px 0 0; padding-left: 18px; }
 .safety li { margin: 4px 0; }
 .safety li.ok { color: var(--lime); }

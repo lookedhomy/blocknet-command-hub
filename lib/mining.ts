@@ -3,15 +3,19 @@ import { BLOCKS_PER_DAY, BLOCKS_PER_MONTH, FARADAY_HEIGHT, blockRewardBnt } from
 export type HardwarePreset = {
   id: string;
   name: string;
-  hashrate: number;
-  watts: number;
+  hashrate: number | null;
+  watts: number | null;
+  measured: boolean;
 };
 
 export const HARDWARE_PRESETS: readonly HardwarePreset[] = [
-  { id: "epyc-zen5", name: "AMD EPYC Zen 5", hashrate: 97.1, watts: 400 },
-  { id: "m4-max", name: "Apple M4 Max", hashrate: 30.9, watts: 60 },
-  { id: "xeon-8488c", name: "Intel Xeon 8488C", hashrate: 26.0, watts: 330 },
-  { id: "custom", name: "Custom Rig", hashrate: 10, watts: 120 },
+  { id: "epyc-zen5", name: "AMD EPYC Zen 5", hashrate: 97.1, watts: 400, measured: true },
+  { id: "m4-max", name: "Apple M4 Max", hashrate: 30.9, watts: 60, measured: true },
+  { id: "xeon-8488c", name: "Intel Xeon 8488C", hashrate: 26.0, watts: 330, measured: true },
+  { id: "custom", name: "Custom H/s", hashrate: 10, watts: 120, measured: false },
+  { id: "single-gpu", name: "Single GPU", hashrate: null, watts: null, measured: false },
+  { id: "multi-gpu", name: "Multi-GPU Rig", hashrate: null, watts: null, measured: false },
+  { id: "octominer", name: "Octominer", hashrate: null, watts: null, measured: false },
 ];
 
 export type YieldInput = {

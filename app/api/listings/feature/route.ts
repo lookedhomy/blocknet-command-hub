@@ -1,0 +1,81 @@
+import { saveFeaturedOrder } from "@/lib/server/featured-store";
+import { saveListing } from "@/lib/server/listings-store";
+import { gate } from "@/lib/server/gate";
+import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
+import { FEATURED_EVM_WEI, FEATURED_SOL_LAMPORTS, KIT_EVM_WEI, KIT_SOL_LAMPORTS } from "@/lib/fees";
+import { isCategory, isListingChain, normalizeAddress, tokenName } from "@/lib/listings/model";
+import { NextResponse } from "next/server";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+const TIERS = {
+  featured: { solLamports: FEATURED_SOL_LAMPORTS, evmWei: FEATURED_EVM_WEI },
+  kit: { solLamports: KIT_SOL_LAMPORTS, evmWei: KIT_EVM_WEI },
+} as const;
+
+type TierName = keyof typeof TIERS;
+
+function isTier(value: string): value is TierName {
+  return value === "featured" || value === "kit";
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+export async function POST(request: Request): Promise<NextResponse> {
+  const limited = gate(request, "listings-feature", 6);
+  if (limited) return limited;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: "the payment body was not JSON" }, { status: 400 });
+  }
+  const row = asRecord(body);
+  const tier = typeof row?.tier === "string" ? row.tier : "";
+  const chain = typeof row?.chain === "string" ? row.chain : "";
+  if (!isTier(tier) || !isListingChain(chain)) return NextResponse.json({ ok: false, error: "that tier or chain was rejected" }, { status: 400 });
+  const payer = typeof row?.payer === "string" ? normalizeAddress(chain, row.payer) : null;
+  const tx = typeof row?.tx === "string" ? row.tx.trim() : "";
+  const projectName = tokenName(row?.projectName);
+  if (!payer || !tx || !projectName) return NextResponse.json({ ok: false, error: "payer, transaction, and project name are required" }, { status: 400 });
+  const tokenChain = typeof row?.tokenChain === "string" && isListingChain(row.tokenChain) ? row.tokenChain : "";
+  const tokenAddress = tokenChain && typeof row?.tokenAddress === "string" ? normalizeAddress(tokenChain, row.tokenAddress) : "";
+  if (tokenChain && !tokenAddress) return NextResponse.json({ ok: false, error: "that token address was rejected" }, { status: 400 });
+  const paid = await paymentBoosts(chain, tx, payer, TIERS[tier]);
+  if (!paid) return NextResponse.json({ ok: false, error: "the transaction did not pay this tier to the published wallet" }, { status: 400 });
+  const saved = await saveFeaturedOrder({ tier, chain, payer, tx, tokenChain, tokenAddress: tokenAddress ?? "", projectName });
+  if (!saved) return NextResponse.json({ ok: false, error: "that transaction was already submitted" }, { status: 409 });
+  let pinned = false;
+  if (tokenChain && tokenAddress && isCategory(typeof row?.category === "string" ? row.category : "")) {
+    const category = row?.category;
+    if (typeof category === "string" && isCategory(category)) {
+      try {
+        const facts = await inspectToken(tokenChain, tokenAddress, { name: projectName, symbol: null });
+        if (facts.found) {
+          await saveListing({
+            chain: tokenChain,
+            address: facts.address,
+            name: facts.name,
+            symbol: facts.symbol,
+            decimals: facts.decimals,
+            supply: facts.supply,
+            category,
+            description: "",
+            website: "",
+            safety: facts.safety,
+            listedBy: payer,
+            boosted: true,
+          });
+          pinned = true;
+        }
+      } catch {
+        pinned = false;
+      }
+    }
+  }
+  return NextResponse.json({ ok: true, pinned, path: pinned && tokenChain && tokenAddress ? `/token/${tokenChain}/${tokenAddress}` : null });
+}

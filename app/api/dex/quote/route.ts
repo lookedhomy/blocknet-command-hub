@@ -1,5 +1,6 @@
 import { QuoteBusyError, quoteDex } from "@/lib/server/dex-quote";
-import { QUOTE_LIMIT, RATE_WINDOW_MS, clientAddress, slidingWindow } from "@/lib/server/rate-limit";
+import { gate } from "@/lib/server/gate";
+import { QUOTE_LIMIT } from "@/lib/server/rate-limit";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -12,13 +13,8 @@ function one(params: URLSearchParams, key: string): string | null {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const limit = slidingWindow(`quote:${clientAddress(request.headers)}`, QUOTE_LIMIT, RATE_WINDOW_MS);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { ok: false, error: "too many quote requests" },
-      { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limit.retryAfterSec) } },
-    );
-  }
+  const limited = gate(request, "dex-quote", QUOTE_LIMIT);
+  if (limited) return limited;
   const params = new URL(request.url).searchParams;
   const fromId = one(params, "from");
   const toId = one(params, "to");

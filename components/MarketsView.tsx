@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { FeaturedOffer } from "@/components/FeaturedOffer";
 import { formatUsd } from "@/lib/format";
 import { CATEGORIES, type ListingChain, type StoredListing } from "@/lib/listings/model";
 
@@ -72,6 +73,7 @@ export function MarketsView({ bntPrice }: { bntPrice: number | null }) {
         </div>
         {visible.length === 0 ? <p className="note">No community listing matches this filter.</p> : null}
       </div>
+      <FeaturedOffer />
       <section className="panel" data-testid="api-docs">
         <h2>API / Aggregators</h2>
         <p className="sub">Read-only JSON. A ticker is included only when a live price exists. Order-book depth is the SafeTrade BNT/USDT book. Other markets return empty bids and asks.</p>

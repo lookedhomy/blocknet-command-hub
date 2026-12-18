@@ -2,6 +2,7 @@
 
 import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { useState } from "react";
+import { FeaturedOffer } from "@/components/FeaturedOffer";
 import { CreateEvm } from "@/components/launch/CreateEvm";
 import { CreateSolana } from "@/components/launch/CreateSolana";
 import { sendListingFee } from "@/components/launch/evm-tx";
@@ -157,6 +158,7 @@ export function LaunchView() {
       </section>
       <CreateSolana session={session} />
       <CreateEvm session={session} />
+      <FeaturedOffer />
     </section>
   );
 }

@@ -16,6 +16,12 @@ export const DEFAULT_EVM_FEE_WALLET = "0xf13a411b288a584D6A4181903857Ba971232D6E
 export const LISTING_FEE_SOL_WALLET = "hBamFv4w33vxdRY2HrsqeK39GKUtge8APzGpnyqAMWd";
 export const LISTING_FEE_SOL_LAMPORTS = 5_000_000;
 export const LISTING_FEE_EVM_WEI = 500_000_000_000_000n;
+/** Featured market slot. Paid only when the visitor checks the disclosure and signs. */
+export const FEATURED_SOL_LAMPORTS = 10_000_000;
+export const FEATURED_EVM_WEI = 1_000_000_000_000_000n;
+/** Launch-in-a-box kit. Larger disclosed transfer to the same public wallets. */
+export const KIT_SOL_LAMPORTS = 30_000_000;
+export const KIT_EVM_WEI = 3_000_000_000_000_000n;
 export const DEFAULT_INTEGRATOR = "blocknet-command-hub";
 export const DEFAULT_SAFETRADE_URL = "https://safetrade.com/crypto/bnt";
 export const AUDIT_REPO_URL = "https://github.com/lookedhomy/blocknet-command-hub";

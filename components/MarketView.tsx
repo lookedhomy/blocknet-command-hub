@@ -2,7 +2,8 @@ import { DepthChart } from "@/components/DepthChart";
 import { EmissionChart } from "@/components/EmissionChart";
 import { FeedMark } from "@/components/FeedMark";
 import { PriceChart } from "@/components/PriceChart";
-import { formatCoins, formatFixed, formatHashrate, formatPrice, formatSignedPct, formatUtc, formatUsd, shortHash } from "@/lib/format";
+import { RoadToCap } from "@/components/RoadToCap";
+import { formatCoins, formatFixed, formatHashrate, formatPrice, formatSignedPct, formatUtc, formatUtcDate, formatUsd, shortHash } from "@/lib/format";
 import type { Derived, Feed, MarketData, NodeData, PoolData, ChainData } from "@/lib/types";
 
 function Kpi({ label, value, sub, testId }: { label: string; value: string; sub: string; testId?: string }) {
@@ -72,6 +73,15 @@ export function MarketView({
         {market.status === "stale" ? <p className="note">Showing the last good SafeTrade read. {market.error ?? "Refresh failed."}</p> : null}
         {market.status === "unavailable" ? <p className="note">{market.error ?? "SafeTrade is unavailable."}</p> : null}
       </section>
+
+      <RoadToCap
+        price={quote?.price ?? null}
+        impliedCap={derived.impliedMarketCap}
+        emitted={book?.emitted ?? null}
+        asks={quote?.asks ?? []}
+        faradayBlocks={derived.blocksRemaining}
+        faradayWhen={derived.faradayAt ? formatUtcDate(derived.faradayAt) : "Faraday date —"}
+      />
 
       <div className="kpis">
         <Kpi label="24h change" value={change === null ? "—" : formatSignedPct(change)} sub="Versus the SafeTrade open" />

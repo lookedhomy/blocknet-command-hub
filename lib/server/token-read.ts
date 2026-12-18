@@ -276,7 +276,7 @@ function pairName(spotBody: unknown, address: string): { name: string | null; sy
   return { name: null, symbol: null };
 }
 
-export async function paymentBoosts(chain: ListingChain, tx: string, payer: string): Promise<boolean> {
+export async function paymentBoosts(chain: ListingChain, tx: string, payer: string, minimum?: { solLamports?: number; evmWei?: bigint }): Promise<boolean> {
   if (!/^[A-Za-z0-9]{32,100}$/.test(tx) && !/^0x[a-fA-F0-9]{64}$/.test(tx)) return false;
   try {
     if (chain === "solana") {
@@ -289,7 +289,8 @@ export async function paymentBoosts(chain: ListingChain, tx: string, payer: stri
         const row = asRecord(instruction);
         const parsed = asRecord(row?.parsed);
         const info = asRecord(parsed?.info);
-        return parsed?.type === "transfer" && info?.destination === LISTING_FEE_SOL_WALLET && Number(info?.lamports) >= LISTING_FEE_SOL_LAMPORTS && info?.source === payer;
+        const lamports = minimum?.solLamports ?? LISTING_FEE_SOL_LAMPORTS;
+        return parsed?.type === "transfer" && info?.destination === LISTING_FEE_SOL_WALLET && Number(info?.lamports) >= lamports && info?.source === payer;
       });
     }
     const meta = CHAIN_META[chain];
@@ -300,7 +301,8 @@ export async function paymentBoosts(chain: ListingChain, tx: string, payer: stri
     const to = typeof txRow.to === "string" ? txRow.to.toLowerCase() : "";
     const from = typeof txRow.from === "string" ? txRow.from.toLowerCase() : "";
     const value = typeof txRow.value === "string" ? BigInt(txRow.value) : 0n;
-    return to === DEFAULT_EVM_FEE_WALLET.toLowerCase() && from === payer.toLowerCase() && value >= LISTING_FEE_EVM_WEI;
+    const wei = minimum?.evmWei ?? LISTING_FEE_EVM_WEI;
+    return to === DEFAULT_EVM_FEE_WALLET.toLowerCase() && from === payer.toLowerCase() && value >= wei;
   } catch {
     return false;
   }

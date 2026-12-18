@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { FeedMark } from "@/components/FeedMark";
 import { formatCoins, formatFixed, formatHashrate, formatSignedPct, formatUsd } from "@/lib/format";
+import { milestoneRows } from "@/lib/milestones";
+import { minerCommands, parsePayout } from "@/lib/miner-command";
 import { HARDWARE_PRESETS, dailyYield, projectYield, type YieldSegment } from "@/lib/mining";
 import type { Derived, Feed, PoolData } from "@/lib/types";
 
@@ -17,10 +19,12 @@ export function MiningView({
   pool,
   derived,
   height,
+  emitted,
 }: {
   pool: Feed<PoolData>;
   derived: Derived;
   height: number | null;
+  emitted: number | null;
 }) {
   const reportedFee = pool.data?.feePct;
   const [presetId, setPresetId] = useState(HARDWARE_PRESETS[0]?.id ?? "custom");
@@ -28,6 +32,8 @@ export function MiningView({
   const [wattsText, setWattsText] = useState(String(HARDWARE_PRESETS[0]?.watts ?? 120));
   const [kwhText, setKwhText] = useState("0.10");
   const [feeText, setFeeText] = useState(reportedFee === null || reportedFee === undefined ? "0" : String(reportedFee));
+  const [payoutText, setPayoutText] = useState("");
+  const [copied, setCopied] = useState<string | null>(null);
 
   const hashrate = parseField(hashrateText);
   const watts = parseField(wattsText);
@@ -69,9 +75,13 @@ export function MiningView({
     const preset = HARDWARE_PRESETS.find((item) => item.id === id);
     if (!preset) return;
     setPresetId(id);
-    setHashrateText(String(preset.hashrate));
-    setWattsText(String(preset.watts));
+    setHashrateText(preset.hashrate === null ? "" : String(preset.hashrate));
+    setWattsText(preset.watts === null ? "" : String(preset.watts));
   }
+
+  const payout = parsePayout(payoutText);
+  const commands = payout ? minerCommands(payout, pool.data?.stratumPort ?? null) : null;
+  const upside = milestoneRows(derived.impliedMarketCap, emitted).filter((row) => row.cap === 1_000_000 || row.cap === 3_000_000 || row.cap === 5_000_000);
 
   return (
     <div className="stack">
@@ -89,7 +99,7 @@ export function MiningView({
         <div className="presets" role="group" aria-label="Hardware presets" style={{ marginTop: 12 }}>
           {HARDWARE_PRESETS.map((preset) => (
             <button key={preset.id} type="button" className="preset" aria-pressed={presetId === preset.id} onClick={() => choosePreset(preset.id)}>
-              {preset.name} · {formatFixed(preset.hashrate, 1)} H/s
+              {preset.name}{preset.hashrate === null ? "" : ` · ${formatFixed(preset.hashrate, 1)} H/s`}
             </button>
           ))}
         </div>
@@ -119,6 +129,7 @@ export function MiningView({
         ) : null}
         <div className="outputs" style={{ marginTop: 12 }}>
           <article className="out"><p>Est. BNT/day</p><strong data-testid="bnt-day">{yieldNow ? formatCoins(yieldNow.bntPerDay, 4) : "—"}</strong></article>
+          <article className="out"><p>Est. BNT/30d</p><strong>{yieldNow ? formatCoins(yieldNow.bntPerDay * 30, 2) : "—"}</strong></article>
           <article className="out"><p>Gross USD/day</p><strong>{yieldNow?.grossUsd === null || yieldNow?.grossUsd === undefined ? "—" : formatUsd(yieldNow.grossUsd, 4)}</strong></article>
           <article className="out"><p>Power cost/day</p><strong>{yieldNow ? formatUsd(yieldNow.powerUsd, 4) : "—"}</strong></article>
           <article className="out"><p>Net profit/day</p><strong data-testid="net-profit">{yieldNow?.netUsd === null || yieldNow?.netUsd === undefined ? "—" : formatUsd(yieldNow.netUsd, 4)}</strong></article>
@@ -126,6 +137,55 @@ export function MiningView({
           <article className="out"><p>Break-even price</p><strong data-testid="break-even">{yieldNow?.breakEven === null || yieldNow?.breakEven === undefined ? "—" : formatUsd(yieldNow.breakEven, 6)}</strong></article>
           <article className="out"><p>Network share</p><strong>{yieldNow ? formatSignedPct(yieldNow.share * 100).replace("+", "") : "—"}</strong></article>
           <article className="out"><p>Block reward used</p><strong>{derived.blockReward === null ? "—" : formatCoins(derived.blockReward, 4)}</strong></article>
+          {upside.map((row) => (
+            <article className="out" key={row.cap}>
+              <p>Daily BNT at {formatUsd(row.cap, 0)} MC</p>
+              <strong>{yieldNow && row.price !== null ? formatUsd(yieldNow.bntPerDay * row.price, 2) : "—"}</strong>
+            </article>
+          ))}
+        </div>
+        <p className="note">The milestone values multiply today’s estimated BNT by milestone ÷ today’s emitted supply. They are not a forecast. GPU, multi-GPU, and Octominer presets start blank because this page does not store a Seine measurement for them.</p>
+      </section>
+
+      <section className="panel" data-testid="miner-command">
+        <div className="panel-h">
+          <h2>Seine and HiveOS command</h2>
+          <p className="sub">Flags from the seine miner reference</p>
+        </div>
+        <p className="sub">Paste a wallet address or a SafeTrade string shaped like ADDRESS?memo=MEMO. The memo is copied into --payout-memo. This page does not invent a memo.</p>
+        <label className="field">
+          <span>Wallet or ADDRESS?memo=MEMO</span>
+          <input value={payoutText} onChange={(event) => setPayoutText(event.target.value)} />
+        </label>
+        {payoutText && !payout ? <p className="warn">Use a base58 address or an @shortname, with an optional ?memo= of letters, numbers, dots, or dashes.</p> : null}
+        {commands ? (
+          <div className="stack">
+            <p className="note">{commands.portSource === "live" ? "Pool port is the live bntpool stratum port." : "Pool feed has no stratum port, so this uses the documented seine default bntpool.com:3333."}</p>
+            {!payout?.memo ? <p className="note">No memo was pasted. A SafeTrade deposit needs the memo from your own SafeTrade page. This hub does not create one.</p> : null}
+            {(["linux", "powershell", "hiveos"] as const).map((kind) => (
+              <div key={kind}>
+                <p className="kicker">{kind}</p>
+                <pre className="sub">{commands[kind]}</pre>
+                <button className="preset" type="button" onClick={() => void navigator.clipboard.writeText(commands[kind]).then(() => setCopied(kind))}>{copied === kind ? "Copied" : "Copy"}</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="panel" data-testid="pool-meter">
+        <h2>Pool decentralization</h2>
+        <p className="price">{derived.poolSharePct === null ? "—" : `${formatFixed(derived.poolSharePct, 1)}%`}</p>
+        <div className={derived.poolConcentrated ? "meter is-hot" : "meter"} aria-hidden="true">
+          <span className="meter-fill" style={{ width: `${Math.max(0, Math.min(100, derived.poolSharePct ?? 0))}%` }} />
+        </div>
+        {derived.poolConcentrated === true ? <p className="warn">bntpool is above 50% of reported network hashrate. Point some hashrate at another pool or a solo node.</p> : null}
+        {derived.poolConcentrated === false ? <p className="sub">bntpool is under half of reported network hashrate.</p> : null}
+        <div className="presets">
+          <a className="preset" href="https://afkpool.com/bnt">AFKPool</a>
+          <a className="preset" href="https://pool.gozero.trade/BNT">Gozero</a>
+          <a className="preset" href="https://github.com/blocknetprivacy/core">Solo node</a>
+          <a className="preset" href="https://bntpool.com/">bntpool</a>
         </div>
       </section>
 
@@ -190,7 +250,7 @@ export function MiningView({
             </thead>
             <tbody>
               {HARDWARE_PRESETS.map((preset) => {
-                const row = fee !== null && kwh !== null && derived.networkHashrate !== null && derived.blockReward !== null
+                const row = preset.hashrate !== null && preset.watts !== null && fee !== null && kwh !== null && derived.networkHashrate !== null && derived.blockReward !== null
                   ? dailyYield({
                       hashrate: preset.hashrate,
                       watts: preset.watts,
@@ -204,8 +264,8 @@ export function MiningView({
                 return (
                   <tr key={preset.id}>
                     <td>{preset.name}</td>
-                    <td>{formatFixed(preset.hashrate, 1)}</td>
-                    <td>{formatFixed(preset.watts, 0)}</td>
+                    <td>{preset.hashrate === null ? "—" : formatFixed(preset.hashrate, 1)}</td>
+                    <td>{preset.watts === null ? "—" : formatFixed(preset.watts, 0)}</td>
                     <td>{row ? formatFixed(row.bntPerDay, 4) : "—"}</td>
                     <td>{row?.grossUsd === null || row?.grossUsd === undefined ? "—" : formatUsd(row.grossUsd, 2)}</td>
                     <td>{row ? formatUsd(row.powerUsd, 2) : "—"}</td>

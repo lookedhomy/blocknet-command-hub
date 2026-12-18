@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { downloadShareCard } from "@/components/share-card";
 import { formatDuration, formatFixed, formatUtc, formatUtcDate } from "@/lib/format";
 import type { Derived } from "@/lib/types";
 
@@ -15,6 +16,9 @@ const CHECKLIST = [
   { id: "software", label: "I can update the official GUI or CLI wallet when a Faraday-ready release is published." },
   { id: "address", label: "I understand the new receiving address is about 1,700 characters." },
   { id: "move", label: "I will move coins during the one-year window. Coins left behind become unspendable." },
+  { id: "node-backup", label: "I have a local full-node backup, or I know which wallet file I would restore." },
+  { id: "exchange", label: "If an exchange holds BNT, I have a reminder to withdraw to a wallet I control before the cutover." },
+  { id: "pq-steps", label: "I have the post-quantum steps: create the new address, move coins during the one-year window, and treat coins left behind as unspendable." },
 ] as const;
 
 type CheckId = (typeof CHECKLIST)[number]["id"];
@@ -42,6 +46,7 @@ export function FaradayView({ derived, observedAt }: { derived: Derived; observe
   const [now, setNow] = useState<number | null>(null);
   const [checks, setChecks] = useState<Record<string, boolean>>({});
   const [ready, setReady] = useState(false);
+  const [cardReady, setCardReady] = useState(false);
 
   useEffect(() => {
     setChecks(readChecks());
@@ -81,6 +86,34 @@ export function FaradayView({ derived, observedAt }: { derived: Derived; observe
           The published window is about 16 Feb 2027. This estimate is the live tip plus remaining blocks times the 300 second target, measured from {observedAt ? formatUtc(observedAt) : "the latest explorer read"}.
         </p>
         <p className="sub">A slower or faster chain moves the date on the next refresh. The clock itself does not invent blocks.</p>
+        <button
+          className="preset"
+          type="button"
+          data-testid="faraday-card"
+          data-card={cardReady ? "ready" : "idle"}
+          onClick={() => {
+            void downloadShareCard("FARADAY POST-QUANTUM COUNTDOWN", [
+              derived.blocksRemaining === null ? "Blocks —" : `${formatFixed(derived.blocksRemaining, 0)} blocks to 103,680`,
+              derived.faradayAt ? `Activation ${formatUtcDate(derived.faradayAt)}` : "Activation —",
+              derived.migrationAt ? `Window closes ${formatUtcDate(derived.migrationAt)}` : "Window —",
+              "Published window about 16 Feb 2027 to 16 Feb 2028",
+            ], "bnt-faraday-countdown.png").then((ok) => {
+              if (ok) setCardReady(true);
+            });
+          }}
+        >
+          Download Faraday countdown card (PNG)
+        </button>
+      </section>
+
+      <section className="panel">
+        <h2>Timeline</h2>
+        <div className="meta-row">
+          <span>Now {observedAt ? formatUtcDate(observedAt) : "—"}</span>
+          <span>Height {formatFixed(derived.faradayHeight, 0)} · {derived.faradayAt ? formatUtcDate(derived.faradayAt) : "—"}</span>
+          <span>One-year window closes {derived.migrationAt ? formatUtcDate(derived.migrationAt) : "—"}</span>
+        </div>
+        <p className="sub">The project publishes the activation near 16 Feb 2027 and the migration close near 16 Feb 2028. The dates above are the live tip plus remaining 300-second blocks, then one year.</p>
       </section>
 
       <section className="banner">

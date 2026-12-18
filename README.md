@@ -65,6 +65,18 @@ These routes are read-only, cached for about 45 seconds, and rate limited:
 
 The Markets tab links to the same routes.
 
+## Road to $5M, mining commands, and Faraday
+
+Implied market cap is emitted supply times the live SafeTrade last price. Each of $1M, $2M, $3M, and $5M shows the BNT price that would produce that cap at today's emitted supply, and the progress of the live cap toward it. The sell-wall figures sum the visible SafeTrade asks up to +10%, +25%, +50%, and +100% from the last price. If the returned book does not reach that price, the cell stays `—`.
+
+The mining tab keeps the published Seine CPU hashrates. Single GPU, multi-GPU, and Octominer presets start blank. Daily BNT at a market-cap milestone is today's estimated BNT times that milestone divided by today's emitted supply. The command box accepts a wallet or `ADDRESS?memo=MEMO` and prints seine's `--address` and `--payout-memo` flags for Linux, PowerShell, and a HiveOS flight sheet. The pool port is the live bntpool value when the feed has one, and otherwise the documented `bntpool.com:3333`. When bntpool is above half of reported network hashrate, the tab says so and links to other pools and the solo node.
+
+The Faraday tab keeps the live countdown to height 103,680, the one-year window, a longer local checklist, and a 1600×900 countdown card drawn in the browser.
+
+## Featured payments
+
+Launch and Markets show two optional prices: a featured slot of 0.01 SOL or 0.001 ETH, and a launch kit of 0.03 SOL or 0.003 ETH. Both pay the same public wallets as the listing boost. The server records the order only after the chain shows that transfer. A checked token can be marked boosted. The kit text is generated in the browser for the founder to copy. The hub does not file CoinGecko or MiningPoolStats forms.
+
 ## Open source
 
 The public source tree is published for review at [github.com/lookedhomy/blocknet-command-hub](https://github.com/lookedhomy/blocknet-command-hub). `AI-AUDIT-GUIDE.md` maps the wallet, quote, and fee files and includes a prompt for an outside audit. The header and footer link to that repository.

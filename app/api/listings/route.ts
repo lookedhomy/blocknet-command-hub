@@ -1,6 +1,7 @@
 import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
 import { listListings, saveListing } from "@/lib/server/listings-store";
-import { LIST_LIMIT, RATE_WINDOW_MS, clientAddress, slidingWindow } from "@/lib/server/rate-limit";
+import { gate } from "@/lib/server/gate";
+import { LIST_LIMIT } from "@/lib/server/rate-limit";
 import { httpsUrl, isCategory, isListingChain, normalizeAddress, optionalText, tokenName, tokenSymbol } from "@/lib/listings/model";
 import { NextResponse } from "next/server";
 
@@ -13,8 +14,8 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export async function GET(request: Request): Promise<NextResponse> {
-  const limit = slidingWindow(`list:${clientAddress(request.headers)}`, 60, RATE_WINDOW_MS);
-  if (!limit.allowed) return NextResponse.json({ ok: false, error: "too many listing reads" }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limit.retryAfterSec) } });
+  const limited = gate(request, "listings-read", 60);
+  if (limited) return limited;
   try {
     const listings = await listListings();
     return NextResponse.json({ ok: true, listings }, { headers: { "Cache-Control": "no-store" } });
@@ -25,8 +26,8 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
-  const limit = slidingWindow(`list-write:${clientAddress(request.headers)}`, LIST_LIMIT, RATE_WINDOW_MS);
-  if (!limit.allowed) return NextResponse.json({ ok: false, error: "too many listing writes" }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limit.retryAfterSec) } });
+  const limited = gate(request, "listings-write", LIST_LIMIT);
+  if (limited) return limited;
   let body: unknown;
   try {
     body = await request.json();
