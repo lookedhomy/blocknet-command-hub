@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { fillAsks } from "../lib/bnt-fill";
 import { isPsbtHex, isUnlimitedErc20Approval } from "../lib/dex/approval";
 import { blockRewardBnt, emittedSupplyBnt, getBlockRewardAtomic, totalEmittedAtomic } from "../lib/emission";
@@ -10,7 +11,9 @@ import { parseSplMint } from "../lib/listings/mint";
 import { normalizeAddress, plainText, tokenSymbol } from "../lib/listings/model";
 import { quoteListed } from "../lib/server/dex-quote";
 import { LruMap } from "../lib/server/lru";
+import { liquidityReadout } from "../lib/liquidity-zones";
 import { milestoneRows, sellWall } from "../lib/milestones";
+import { normalizePaymentTx } from "../lib/payments";
 import { minerCommands, parsePayout } from "../lib/miner-command";
 import { clientAddress, routeBucket, slidingWindow } from "../lib/server/rate-limit";
 import { summarizeBook } from "../lib/market-math";
@@ -235,6 +238,27 @@ assert.match(commands.powershell, /--payout-memo "safe\.1"/);
 assert.equal(commands.portSource, "documented-default");
 assert.equal(minerCommands({ address: wallet, memo: null }, 3333).portSource, "live");
 
+const zones = liquidityReadout({
+  bids: [{ price: 1, amount: 10 }, { price: 0.5, amount: 10 }],
+  asks: [{ price: 1.1, amount: 10 }, { price: 1.2, amount: 10 }, { price: 1.3, amount: 5 }],
+  last: 1,
+  mid: 1.05,
+  emitted: 1000,
+});
+assert.ok(zones.bidVwap !== null && Math.abs(zones.bidVwap - 0.75) < 1e-9);
+assert.ok(zones.bidUsdt !== null && Math.abs(zones.bidUsdt - 15) < 1e-9);
+assert.equal(zones.bidMarketCap, 750);
+assert.equal(zones.spotMarketCap, 1000);
+assert.ok(zones.askUsdt !== null && Math.abs(zones.askUsdt - 29.5) < 1e-9);
+assert.ok(Math.abs((zones.zones.find((zone) => zone.id === "ask-10")?.usdt ?? 0) - 11) < 1e-9);
+assert.ok(Math.abs((zones.zones.find((zone) => zone.id === "ask-25")?.usdt ?? 0) - 23) < 1e-9);
+assert.equal(zones.zones.find((zone) => zone.id === "ask-50")?.usdt, null);
+assert.equal(liquidityReadout({ bids: [], asks: [], last: null, mid: null, emitted: 10 }).bidMarketCap, null);
+const mixed = `0x${"AB".repeat(32)}`;
+assert.equal(normalizePaymentTx("ethereum", mixed), mixed.toLowerCase());
+assert.equal(normalizePaymentTx("ethereum", "0xabc"), null);
+assert.equal(normalizePaymentTx("solana", mixed), null);
+
 const httpsPolicy = contentSecurityPolicy("abc+/=", "https:");
 const scriptSrc = httpsPolicy.split(";").map((part) => part.trim()).find((part) => part.startsWith("script-src"));
 assert.ok(scriptSrc?.includes("'nonce-abc+/='"));
@@ -274,6 +298,55 @@ assert.equal(bytecode.startsWith("0x"), true);
 assert.ok(bytecode.length > 200);
 
 void (async () => {
+  const { claimPayment } = await import("../lib/server/payments");
+  const { getListing, saveListing } = await import("../lib/server/listings-store");
+  const address = `0x${randomBytes(20).toString("hex")}`;
+  const safety = { checks: [], warnings: [], nameSource: "lister" as const };
+  const created = await saveListing({
+    chain: "ethereum",
+    address,
+    name: "Probe",
+    symbol: "PRB",
+    decimals: 18,
+    supply: "1",
+    category: "AI",
+    description: "first",
+    website: "",
+    safety,
+    listedBy: "",
+    boosted: false,
+  });
+  assert.equal(created, "created");
+  const again = await saveListing({
+    chain: "ethereum",
+    address,
+    name: "Overwrite",
+    symbol: "NO",
+    decimals: 18,
+    supply: "9",
+    category: "Other",
+    description: "second",
+    website: "https://example.com",
+    safety,
+    listedBy: "0x0000000000000000000000000000000000000001",
+    boosted: true,
+  });
+  assert.equal(again, "exists");
+  const stored = await getListing("ethereum", address);
+  assert.equal(stored?.name, "Probe");
+  assert.equal(stored?.category, "AI");
+  assert.equal(stored?.description, "first");
+  assert.equal(stored?.boosted, false);
+  const tx = `0x${randomBytes(32).toString("hex")}`;
+  const replay = normalizePaymentTx("ethereum", tx.toUpperCase().replace(/^0X/, "0x"));
+  assert.equal(replay, tx);
+  assert.equal(await claimPayment("ethereum", tx, "boost"), true);
+  assert.equal(await claimPayment("ethereum", replay ?? tx, "featured"), false);
+  const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  const solanaTx = Array.from(randomBytes(88), (byte) => alphabet[byte % alphabet.length]).join("");
+  assert.equal(await claimPayment("solana", solanaTx, "kit"), true);
+  assert.equal(await claimPayment("solana", solanaTx, "boost"), false);
+
   await assert.rejects(
     () => quoteListed({ chain: "solana", token: "not-an-address", side: "buy", quote: "usdc", amount: "1", decimals: 6, symbol: "NOPE", taker: null, dest: null, env: {} }),
     /rejected/,

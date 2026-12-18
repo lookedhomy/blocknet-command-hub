@@ -67,13 +67,15 @@ The Markets tab links to the same routes.
 
 ## Road to $5M, mining commands, and Faraday
 
-Implied market cap is emitted supply times the live SafeTrade last price. Each of $1M, $2M, $3M, and $5M shows the BNT price that would produce that cap at today's emitted supply, and the progress of the live cap toward it. The sell-wall figures sum the visible SafeTrade asks up to +10%, +25%, +50%, and +100% from the last price. If the returned book does not reach that price, the cell stays `—`.
+Implied spot market cap is emitted supply times the live SafeTrade last price. Bid-support and ask-clearing caps use the depth-weighted visible bid and ask books. The zone table includes the bid book, the top-of-book mid, and asks up to +10%, +25%, and +50%. A zone the returned book does not reach stays blank. Each of $1M, $2M, $3M, and $5M shows the BNT price that would produce that cap at today's emitted supply, and the progress of the live cap toward it. The sell-wall figures sum the visible SafeTrade asks up to +10%, +25%, +50%, and +100% from the last price. If the returned book does not reach that price, the cell stays `—`.
 
 The mining tab keeps the published Seine CPU hashrates. Single GPU, multi-GPU, and Octominer presets start blank. Daily BNT at a market-cap milestone is today's estimated BNT times that milestone divided by today's emitted supply. The command box accepts a wallet or `ADDRESS?memo=MEMO` and prints seine's `--address` and `--payout-memo` flags for Linux, PowerShell, and a HiveOS flight sheet. The pool port is the live bntpool value when the feed has one, and otherwise the documented `bntpool.com:3333`. When bntpool is above half of reported network hashrate, the tab says so and links to other pools and the solo node.
 
 The Faraday tab keeps the live countdown to height 103,680, the one-year window, a longer local checklist, and a 1600×900 countdown card drawn in the browser.
 
 ## Featured payments
+
+The Treasury tab reads Ethereum, Base, Arbitrum, and Solana balances for the public marketing wallets. Those wallets are separate from the DEX fee wallet. The burn section shows the standard EVM address `0x000000000000000000000000000000000000dEaD` and does not invent a BNT burn figure. A second save of the same token returns 409. A boost, featured, or launch-kit transaction hash can be used once.
 
 Launch and Markets show two optional prices: a featured slot of 0.01 SOL or 0.001 ETH, and a launch kit of 0.03 SOL or 0.003 ETH. Both pay the same public wallets as the listing boost. The server records the order only after the chain shows that transfer. A checked token can be marked boosted. The kit text is generated in the browser for the founder to copy. The hub does not file CoinGecko or MiningPoolStats forms.
 

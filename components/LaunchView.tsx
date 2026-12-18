@@ -79,6 +79,10 @@ export function LaunchView() {
     }
     setPending(true);
     try {
+      const prior = await fetch(`/api/listings?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(facts.address)}`, { cache: "no-store" });
+      const priorBody: unknown = await prior.json();
+      const priorRow = priorBody && typeof priorBody === "object" ? (priorBody as { listing?: unknown }) : {};
+      if (priorRow.listing) throw new Error("That token is already listed. A second save cannot replace it.");
       let paymentTx = "";
       if (boost) {
         if (!session) throw new Error("Connect the wallet that will pay the optional boost. Leave the box unchecked to list for free.");

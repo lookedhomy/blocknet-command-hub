@@ -1,6 +1,7 @@
 import { DepthChart } from "@/components/DepthChart";
 import { EmissionChart } from "@/components/EmissionChart";
 import { FeedMark } from "@/components/FeedMark";
+import { LiquidityZones } from "@/components/LiquidityZones";
 import { PriceChart } from "@/components/PriceChart";
 import { RoadToCap } from "@/components/RoadToCap";
 import { formatCoins, formatFixed, formatHashrate, formatPrice, formatSignedPct, formatUtc, formatUtcDate, formatUsd, shortHash } from "@/lib/format";
@@ -76,11 +77,20 @@ export function MarketView({
 
       <RoadToCap
         price={quote?.price ?? null}
+        mid={quote?.mid ?? null}
         impliedCap={derived.impliedMarketCap}
         emitted={book?.emitted ?? null}
+        bids={quote?.bids ?? []}
         asks={quote?.asks ?? []}
         faradayBlocks={derived.blocksRemaining}
         faradayWhen={derived.faradayAt ? formatUtcDate(derived.faradayAt) : "Faraday date —"}
+      />
+      <LiquidityZones
+        bids={quote?.bids ?? []}
+        asks={quote?.asks ?? []}
+        last={quote?.price ?? null}
+        mid={quote?.mid ?? null}
+        emitted={book?.emitted ?? null}
       />
 
       <div className="kpis">
@@ -88,9 +98,9 @@ export function MarketView({
         <Kpi label="24h volume" value={quote?.volumeBase !== null && quote?.volumeBase !== undefined ? formatCoins(quote.volumeBase, 0) : "—"} sub="Base, ticker amount" />
         <Kpi label="24h volume" value={quote?.volumeQuote !== null && quote?.volumeQuote !== undefined ? formatUsd(quote.volumeQuote) : "—"} sub="Quote, ticker volume" />
         <Kpi
-          label="Implied mcap"
+          label="Spot MC"
           value={derived.impliedMarketCap === null ? "—" : formatUsd(derived.impliedMarketCap)}
-          sub="Emitted supply × last price"
+          sub="Last price × emitted supply"
           testId="kpi-mcap"
         />
         <Kpi

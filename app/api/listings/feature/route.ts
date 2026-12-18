@@ -1,8 +1,10 @@
 import { saveFeaturedOrder } from "@/lib/server/featured-store";
-import { saveListing } from "@/lib/server/listings-store";
+import { markListingBoosted, saveListing } from "@/lib/server/listings-store";
+import { claimPayment } from "@/lib/server/payments";
 import { gate } from "@/lib/server/gate";
 import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
 import { FEATURED_EVM_WEI, FEATURED_SOL_LAMPORTS, KIT_EVM_WEI, KIT_SOL_LAMPORTS } from "@/lib/fees";
+import { normalizePaymentTx } from "@/lib/payments";
 import { isCategory, isListingChain, normalizeAddress, tokenName } from "@/lib/listings/model";
 import { NextResponse } from "next/server";
 
@@ -39,7 +41,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   const chain = typeof row?.chain === "string" ? row.chain : "";
   if (!isTier(tier) || !isListingChain(chain)) return NextResponse.json({ ok: false, error: "that tier or chain was rejected" }, { status: 400 });
   const payer = typeof row?.payer === "string" ? normalizeAddress(chain, row.payer) : null;
-  const tx = typeof row?.tx === "string" ? row.tx.trim() : "";
+  const tx = typeof row?.tx === "string" ? normalizePaymentTx(chain, row.tx) : null;
   const projectName = tokenName(row?.projectName);
   if (!payer || !tx || !projectName) return NextResponse.json({ ok: false, error: "payer, transaction, and project name are required" }, { status: 400 });
   const tokenChain = typeof row?.tokenChain === "string" && isListingChain(row.tokenChain) ? row.tokenChain : "";
@@ -47,8 +49,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (tokenChain && !tokenAddress) return NextResponse.json({ ok: false, error: "that token address was rejected" }, { status: 400 });
   const paid = await paymentBoosts(chain, tx, payer, TIERS[tier]);
   if (!paid) return NextResponse.json({ ok: false, error: "the transaction did not pay this tier to the published wallet" }, { status: 400 });
+  const claimed = await claimPayment(chain, tx, tier);
+  if (!claimed) return NextResponse.json({ ok: false, error: "that transaction was already used" }, { status: 409, headers: { "Cache-Control": "no-store" } });
   const saved = await saveFeaturedOrder({ tier, chain, payer, tx, tokenChain, tokenAddress: tokenAddress ?? "", projectName });
-  if (!saved) return NextResponse.json({ ok: false, error: "that transaction was already submitted" }, { status: 409 });
+  if (!saved) return NextResponse.json({ ok: false, error: "that transaction was already used" }, { status: 409, headers: { "Cache-Control": "no-store" } });
   let pinned = false;
   if (tokenChain && tokenAddress && isCategory(typeof row?.category === "string" ? row.category : "")) {
     const category = row?.category;
@@ -56,7 +60,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       try {
         const facts = await inspectToken(tokenChain, tokenAddress, { name: projectName, symbol: null });
         if (facts.found) {
-          await saveListing({
+          const created = await saveListing({
             chain: tokenChain,
             address: facts.address,
             name: facts.name,
@@ -70,6 +74,7 @@ export async function POST(request: Request): Promise<NextResponse> {
             listedBy: payer,
             boosted: true,
           });
+          if (created === "exists") await markListingBoosted(tokenChain, facts.address);
           pinned = true;
         }
       } catch {

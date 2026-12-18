@@ -76,21 +76,12 @@ export async function saveListing(input: {
   safety: SafetyReport;
   listedBy: string;
   boosted: boolean;
-}): Promise<void> {
-  await sql(
+}): Promise<"created" | "exists"> {
+  const rows = await sql<{ address: string }>(
     `insert into listings (chain, address, name, symbol, decimals, supply, category, description, website, safety, listed_by, boosted)
      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-     on conflict (chain, address) do update set
-       name = case when $13 = 'lister' then listings.name else excluded.name end,
-       symbol = case when $13 = 'lister' then listings.symbol else excluded.symbol end,
-       decimals = coalesce(excluded.decimals, listings.decimals),
-       supply = coalesce(excluded.supply, listings.supply),
-       category = excluded.category,
-       description = case when excluded.description = '' then listings.description else excluded.description end,
-       website = case when excluded.website = '' then listings.website else excluded.website end,
-       safety = excluded.safety,
-       listed_by = case when excluded.listed_by = '' then listings.listed_by else excluded.listed_by end,
-       boosted = listings.boosted or excluded.boosted`,
+     on conflict (chain, address) do nothing
+     returning address`,
     [
       input.chain,
       input.address,
@@ -104,7 +95,11 @@ export async function saveListing(input: {
       JSON.stringify(input.safety),
       input.listedBy,
       input.boosted,
-      input.safety.nameSource,
     ],
   );
+  return rows.length > 0 ? "created" : "exists";
+}
+
+export async function markListingBoosted(chain: string, address: string): Promise<void> {
+  await sql("update listings set boosted = true where chain = $1 and address = $2", [chain, address]);
 }

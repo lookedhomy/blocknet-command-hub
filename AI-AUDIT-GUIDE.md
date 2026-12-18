@@ -19,7 +19,10 @@ Source: [https://github.com/lookedhomy/blocknet-command-hub](https://github.com/
 | `app/api/dex/quote/listed/route.ts` | Same-chain quote for one validated token address against native coin or USDC |
 | `lib/listings/model.ts` | Address, name, symbol, and website checks. Angle brackets and control characters are stripped |
 | `lib/server/token-read.ts` | Fixed RPC and market hosts. SPL mint and ERC-20 reads. Boost payment check |
-| `lib/server/listings-store.ts` | Parameterized upsert. A later lister-supplied name does not replace a chain or market name |
+| `lib/server/listings-store.ts` | First insert wins. A later save does not replace category, description, website, safety, or the lister. A verified payment can still set boosted |
+| `lib/server/payments.ts` and `migrations/003_security_hardening.sql` | One normalized transaction hash per chain for boost, featured, and launch-kit payments |
+| `lib/liquidity-zones.ts` | Bid and ask VWAP caps from the returned book only. A zone the book does not reach stays empty |
+| `lib/server/treasury.ts` | Public RPC balances for the published treasury addresses. A failed read stays empty |
 | `lib/evm/deploy.ts` and `contracts/FixedSupplyERC20.sol` | Browser deployment data for the fixed-supply token. No owner, no mint |
 | `app/api/listings/route.ts` and `app/api/listings/verify/route.ts` | Re-read on save. Rate limited. No HTML storage |
 | `app/api/v1/pairs/route.ts`, `tickers/route.ts`, `orderbook/route.ts` | Read-only aggregator JSON. Empty books except `BNT_USDT` |

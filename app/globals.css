@@ -95,6 +95,8 @@ h1 {
   display: flex;
   gap: 6px;
   overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
   padding: 12px 0;
   position: sticky;
   top: 0;
@@ -115,11 +117,13 @@ h1 {
 .tab[aria-selected="true"] { background: var(--lime); color: var(--bg); border-color: var(--lime); }
 .tab-index { font-family: var(--mono); margin-right: 8px; font-size: 11px; }
 
+.note, .sub, .panel p { overflow-wrap: anywhere; }
 .panel {
   background: rgba(12, 16, 14, 0.94);
   border: 1px solid var(--line);
   padding: 14px;
   min-width: 0;
+  max-width: 100%;
 }
 .panel + .panel, .stack > * + * { margin-top: 12px; }
 .panel-h {
@@ -157,6 +161,9 @@ h1 {
 .meta-row { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; color: var(--muted); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
 .note { margin: 10px 0 0; color: var(--amber); font-size: 13px; }
 pre.sub { white-space: pre-wrap; overflow-wrap: anywhere; }
+.zone-band { position: relative; height: 14px; margin-top: 14px; border: 1px solid var(--line); background: var(--bg-3); }
+.zone-band i { position: absolute; top: 0; bottom: 0; background: var(--lime-dim); }
+.zone-mark { position: absolute; top: -4px; width: 2px; height: 22px; background: var(--lime); }
 .safety { margin: 8px 0 0; padding-left: 18px; }
 .safety li { margin: 4px 0; }
 .safety li.ok { color: var(--lime); }

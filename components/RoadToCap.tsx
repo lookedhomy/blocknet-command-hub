@@ -3,20 +3,25 @@
 import { useState } from "react";
 import { downloadShareCard } from "@/components/share-card";
 import { formatCoins, formatFixed, formatPrice, formatUsd } from "@/lib/format";
+import { liquidityReadout } from "@/lib/liquidity-zones";
 import { milestoneRows, sellWall } from "@/lib/milestones";
 import type { Level } from "@/lib/types";
 
 export function RoadToCap({
   price,
+  mid,
   impliedCap,
   emitted,
+  bids,
   asks,
   faradayBlocks,
   faradayWhen,
 }: {
   price: number | null;
+  mid: number | null;
   impliedCap: number | null;
   emitted: number | null;
+  bids: Level[];
   asks: Level[];
   faradayBlocks: number | null;
   faradayWhen: string;
@@ -24,13 +29,16 @@ export function RoadToCap({
   const [ready, setReady] = useState(false);
   const rows = milestoneRows(impliedCap, emitted);
   const walls = sellWall(asks, price);
+  const zones = liquidityReadout({ bids, asks, last: price, mid, emitted });
   const reference = price === null ? "—" : formatPrice(price);
+  const zoneLine = `Bid ${zones.bidMarketCap === null ? "—" : formatUsd(zones.bidMarketCap, 0)} · Ask ${zones.askMarketCap === null ? "—" : formatUsd(zones.askMarketCap, 0)}`;
 
   async function download() {
     const five = rows.find((row) => row.cap === 5_000_000);
     const ok = await downloadShareCard("BLOCKNET PRIVACY · ROAD TO $5M", [
       reference === "—" ? "Price —" : `Price ${reference} USDT`,
-      impliedCap === null ? "Implied MC —" : `Implied MC ${formatUsd(impliedCap)}`,
+      impliedCap === null ? "Spot MC —" : `Spot MC ${formatUsd(impliedCap, 0)}`,
+      zoneLine,
       five?.price === null || five?.price === undefined ? "$5M price —" : `$5M price ${formatPrice(five.price)}`,
       faradayBlocks === null ? "Faraday —" : `Faraday ${formatFixed(faradayBlocks, 0)} blocks`,
       faradayWhen,
@@ -46,8 +54,14 @@ export function RoadToCap({
           <h2>Road to $5M market cap</h2>
         </div>
       </div>
-      <p className="sub">Implied market cap is the live last price times emitted supply. A target price is that milestone divided by the same supply. Bars stop at 100% when the live cap is already there.</p>
-      <p className="price" data-testid="road-cap">{impliedCap === null ? "—" : formatUsd(impliedCap)} <span className="unit">implied</span></p>
+      <p className="sub">Milestone progress uses the live last price times emitted supply. Bid-support and ask-clearing caps use the depth-weighted visible book. A target price is that milestone divided by the same supply.</p>
+      <p className="price" data-testid="road-cap">{impliedCap === null ? "—" : formatUsd(impliedCap)} <span className="unit">spot</span></p>
+      <div className="meta-row">
+        <span data-testid="road-bid">Bid-support {zones.bidMarketCap === null ? "—" : formatUsd(zones.bidMarketCap)}</span>
+        <span data-testid="road-ask">Ask-clearing {zones.askMarketCap === null ? "—" : formatUsd(zones.askMarketCap)}</span>
+        <span>Bid depth {zones.bidUsdt === null ? "—" : formatUsd(zones.bidUsdt)}</span>
+        <span>Ask depth {zones.askUsdt === null ? "—" : formatUsd(zones.askUsdt)}</span>
+      </div>
       <div className="stack">
         {rows.map((row) => {
           const width = row.progress === null ? 0 : Math.max(0, Math.min(100, row.progress * 100));

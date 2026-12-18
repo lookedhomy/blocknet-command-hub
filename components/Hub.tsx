@@ -8,6 +8,7 @@ import { MarketView } from "@/components/MarketView";
 import { MarketsView } from "@/components/MarketsView";
 import { MiningView } from "@/components/MiningView";
 import { TradeView } from "@/components/TradeView";
+import { TreasuryView } from "@/components/TreasuryView";
 
 const LaunchView = dynamic(() => import("@/components/LaunchView").then((mod) => mod.LaunchView), {
   loading: () => <p className="note">Loading launch tools</p>,
@@ -21,9 +22,10 @@ const TABS = [
   { id: "trade", label: "Trade", index: "02" },
   { id: "launch", label: "Launch & List", index: "03" },
   { id: "markets", label: "Markets", index: "04" },
-  { id: "mining", label: "Mining", index: "05" },
-  { id: "faraday", label: "Faraday", index: "06" },
-  { id: "directory", label: "Directory", index: "07" },
+  { id: "treasury", label: "Treasury", index: "05" },
+  { id: "mining", label: "Mining", index: "06" },
+  { id: "faraday", label: "Faraday", index: "07" },
+  { id: "directory", label: "Directory", index: "08" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -174,6 +176,9 @@ export function Hub({ initial }: { initial: Overview }) {
       <div id={`${baseId}-panel-markets`} role="tabpanel" aria-labelledby={`${baseId}-markets`} hidden={tab !== "markets"}>
         {tab === "markets" ? <MarketsView bntPrice={overview.market.data?.price ?? null} /> : null}
       </div>
+      <div id={`${baseId}-panel-treasury`} role="tabpanel" aria-labelledby={`${baseId}-treasury`} hidden={tab !== "treasury"}>
+        {tab === "treasury" ? <TreasuryView /> : null}
+      </div>
       <div id={`${baseId}-panel-mining`} role="tabpanel" aria-labelledby={`${baseId}-mining`} hidden={tab !== "mining"}>
         <MiningView pool={overview.pool} derived={overview.derived} height={overview.chain.data?.height ?? null} emitted={overview.chain.data?.emitted ?? null} />
       </div>
@@ -191,7 +196,7 @@ export function Hub({ initial }: { initial: Overview }) {
           <span>{sourceLine("Node map", overview.nodes.status, overview.nodes.data?.lastCrawl ?? overview.nodes.fetchedAt)}</span>
         </div>
         <p>
-          Community-built ecosystem hub for Blocknet Privacy (ticker BNT). Live figures are read from SafeTrade, the Blocknet Explorer, bntpool, and the Blocknet Node Map. Swap quotes come from Jupiter and LI.FI. Community token pages read Dexscreener, GeckoTerminal, and public chain RPCs. Missing numbers stay blank. A failed refresh keeps the last good read and marks it stale, with the time that read was fetched. The server cache is about 45 seconds, and the refresh button cannot skip that window. If Cloudflare blocks a direct SafeTrade read, the hub retries through the public Jina reader and checks that the document URL is the SafeTrade endpoint it asked for. Listings are permissionless and are not an endorsement. Aggregator JSON is at /api/v1/pairs, /api/v1/tickers, and /api/v1/orderbook. This site is not an official Blocknet, SafeTrade, or pool product. It is not Bancor (BNT) and not legacy Blocknet DX (BLOCK). Mining output is an estimate, not a payout. Wallets stay non-custodial.{" "}
+          Community-built ecosystem hub for Blocknet Privacy (ticker BNT). Live figures are read from SafeTrade, the Blocknet Explorer, bntpool, and the Blocknet Node Map. Swap quotes come from Jupiter and LI.FI. Community token pages read Dexscreener, GeckoTerminal, and public chain RPCs. Liquidity-zone caps use only the visible SafeTrade book. Treasury balances are read from public chain RPCs. Missing numbers stay blank. A failed refresh keeps the last good read and marks it stale, with the time that read was fetched. The server cache is about 45 seconds, and the refresh button cannot skip that window. If Cloudflare blocks a direct SafeTrade read, the hub retries through the public Jina reader and checks that the document URL is the SafeTrade endpoint it asked for. Listings are permissionless and are not an endorsement. Aggregator JSON is at /api/v1/pairs, /api/v1/tickers, and /api/v1/orderbook. This site is not an official Blocknet, SafeTrade, or pool product. It is not Bancor (BNT) and not legacy Blocknet DX (BLOCK). Mining output is an estimate, not a payout. Wallets stay non-custodial.{" "}
           <a href={AUDIT_REPO_URL} target="_blank" rel="noreferrer noopener">Open Source / AI Audit</a>
         </p>
       </footer>
