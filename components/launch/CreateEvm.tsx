@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { sendListingFee, switchEvmChain, waitEvmReceipt } from "@/components/launch/evm-tx";
+import { signLister, signPayer } from "@/components/launch/wallet-sign";
 import { asEip1193, type WalletSession } from "@/components/trade/session";
 import { fixedSupplyDeployData } from "@/lib/evm/deploy";
 import { DEFAULT_EVM_FEE_WALLET } from "@/lib/fees";
@@ -45,6 +46,7 @@ export function CreateEvm({ session }: { session: WalletSession | null }) {
     setNote(boost
       ? `Your wallet will first send 0.0005 ETH to ${DEFAULT_EVM_FEE_WALLET}, then deploy the token. Gas is shown by the wallet.`
       : "Your wallet shows the gas for this deployment. There is no launch fee unless you checked the boost.");
+    let chainSent = false;
     try {
       let paymentTx = "";
       if (boost) paymentTx = await sendListingFee(provider, session.address, chain);
@@ -53,6 +55,11 @@ export function CreateEvm({ session }: { session: WalletSession | null }) {
       if (typeof hash !== "string" || !hash.startsWith("0x")) throw new Error("the wallet did not return a transaction hash");
       const receipt = await waitEvmReceipt(meta.rpc, hash);
       if (!receipt.contractAddress) throw new Error("the deployment receipt had no contract address");
+      chainSent = true;
+      setNote("Sign the message to attach this wallet. The address alone is not saved.");
+      const proof = paymentTx
+        ? await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: receipt.contractAddress, project: "" })
+        : await signLister(session, chain, receipt.contractAddress);
       const response = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -62,8 +69,10 @@ export function CreateEvm({ session }: { session: WalletSession | null }) {
           name: cleanName,
           symbol: cleanSymbol,
           category,
-          listedBy: session.address,
-          paymentTx,
+          listedBy: "payer" in proof ? proof.payer : proof.lister,
+          listerSignature: "listerSignature" in proof ? proof.listerSignature : "",
+          paymentTx: "tx" in proof ? proof.tx : "",
+          paymentSignature: "paymentSignature" in proof ? proof.paymentSignature : "",
         }),
       });
       const body: unknown = await response.json();
@@ -71,7 +80,8 @@ export function CreateEvm({ session }: { session: WalletSession | null }) {
       if (!row.ok || !row.path) throw new Error(row.error ?? "the token deployed, but the listing was not saved");
       window.location.assign(row.path);
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "the token was not deployed");
+      const message = error instanceof Error ? error.message : "the token was not deployed";
+      setNote(chainSent ? `${message} The deployment may already be on chain. The listing was not saved.` : message);
       setPending(false);
     }
   }

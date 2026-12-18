@@ -112,6 +112,7 @@ export type ChainBlock = {
   hash: string;
   blockTime: number | null;
   confirmations: number | null;
+  txCount: number | null;
 };
 
 export type ChainData = {

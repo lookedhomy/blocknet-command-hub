@@ -49,8 +49,16 @@ function toListing(row: Row): StoredListing | null {
   };
 }
 
+export async function countListings(): Promise<number> {
+  const rows = await sql<{ total: number | string }>("select count(*)::int as total from listings");
+  const total = rows[0]?.total;
+  const parsed = typeof total === "number" ? total : typeof total === "string" ? Number(total) : Number.NaN;
+  if (!Number.isInteger(parsed) || parsed < 0) throw new Error("the listing count could not be read");
+  return parsed;
+}
+
 export async function listListings(): Promise<StoredListing[]> {
-  const rows = await sql<Row>("select chain, address, name, symbol, decimals, supply, category, description, website, safety, listed_by, boosted, created_at from listings order by boosted desc, created_at desc limit 200");
+  const rows = await sql<Row>("select chain, address, name, symbol, decimals, supply, category, description, website, safety, listed_by, boosted, created_at from listings order by boosted desc, created_at desc limit 500");
   return rows.flatMap((row) => {
     const listing = toListing(row);
     return listing ? [listing] : [];

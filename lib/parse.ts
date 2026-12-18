@@ -266,6 +266,7 @@ export function parseBlock(value: unknown, expectedHeight: number): ChainBlock {
   const feesAtomic = asFinite(row.fees, "fees");
   if (rewardAtomic <= 0 || feesAtomic < 0) throw new Error("block reward was unusable");
   const hash = typeof row.hash === "string" && /^[0-9a-fA-F]{64}$/.test(row.hash) ? row.hash : "";
+  const txCount = Array.isArray(row.txs) ? row.txs.length : null;
   return {
     height,
     reward: rewardAtomic / 1e8,
@@ -278,5 +279,19 @@ export function parseBlock(value: unknown, expectedHeight: number): ChainBlock {
     hash,
     blockTime: maybeNum(row.block_time),
     confirmations: maybeNum(row.confirmations),
+    txCount,
   };
+}
+
+export function blockTxHashes(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  const txs = (value as { txs?: unknown }).txs;
+  if (!Array.isArray(txs)) return [];
+  const hashes: string[] = [];
+  for (const item of txs) {
+    const hash = Array.isArray(item) ? item[0] : null;
+    if (typeof hash === "string" && /^[0-9a-fA-F]{64}$/.test(hash)) hashes.push(hash);
+    if (hashes.length === 4) break;
+  }
+  return hashes;
 }

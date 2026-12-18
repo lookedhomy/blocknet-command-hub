@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { PublicKey } from "@solana/web3.js";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { listingBookFull } from "../lib/chain-monitor";
+import { parseEvmBlock, parseSolanaBlock } from "../lib/foreign-block";
 import { fillAsks } from "../lib/bnt-fill";
 import { isPsbtHex, isUnlimitedErc20Approval } from "../lib/dex/approval";
 import { blockRewardBnt, emittedSupplyBnt, getBlockRewardAtomic, totalEmittedAtomic } from "../lib/emission";
@@ -18,7 +22,9 @@ import { minerCommands, parsePayout } from "../lib/miner-command";
 import { clientAddress, routeBucket, slidingWindow } from "../lib/server/rate-limit";
 import { summarizeBook } from "../lib/market-math";
 import { dailyYield, projectYield } from "../lib/mining";
-import { parseExplorerStats, parseTicker } from "../lib/parse";
+import { blockTxHashes, parseBlock, parseExplorerStats, parseTicker } from "../lib/parse";
+import { signatureMatches } from "../lib/server/wallet-proof";
+import { listingProofMessage } from "../lib/wallet-proof";
 import { publicForceFlag } from "../lib/public-refresh";
 
 const month9 = getBlockRewardAtomic(84144n);
@@ -297,9 +303,47 @@ const bytecode = fixedSupplyDeployData("Test Token", "TEST", "1");
 assert.equal(bytecode.startsWith("0x"), true);
 assert.ok(bytecode.length > 200);
 
+const blockHash = "a".repeat(64);
+const parsedBlock = parseBlock({
+  height: 10,
+  reward: 200_000_000,
+  fees: 0,
+  difficulty: 1,
+  inputs: 1,
+  outputs: 2,
+  timestamp: 1_700_000_000,
+  hash: blockHash,
+  txs: [[blockHash, 1, 1, 0, true], ["zz", 0, 0, 0, false], ["b".repeat(64), 1, 1, 0, false]],
+}, 10);
+assert.equal(parsedBlock.txCount, 3);
+assert.deepEqual(blockTxHashes({ txs: parsedBlock ? [[blockHash], ["b".repeat(64)], ["c".repeat(64)], ["d".repeat(64)], ["e".repeat(64)]] : [] }), [blockHash, "b".repeat(64), "c".repeat(64), "d".repeat(64)]);
+assert.equal(parseBlock({ ...{ height: 10, reward: 1, fees: 0, difficulty: 1, inputs: 1, outputs: 1, timestamp: 1_700_000_000, hash: blockHash } }, 10).txCount, null);
+
+const evmBlock = parseEvmBlock({
+  number: "0x10",
+  timestamp: "0x65000000",
+  hash: `0x${"ab".repeat(32)}`,
+  transactions: [`0x${"11".repeat(32)}`, "nope"],
+}, "ethereum", "Ethereum", "etherscan.io");
+assert.equal(evmBlock?.height, 16);
+assert.equal(evmBlock?.txCount, 2);
+assert.equal(evmBlock?.sample.length, 1);
+assert.equal(evmBlock?.explorer, "https://etherscan.io/block/16");
+assert.equal(parseEvmBlock({ number: "latest" }, "base", "Base", "basescan.org"), null);
+
+const solanaBlock = parseSolanaBlock(99, { blockhash: "DviMp9WSc2qeJWV5QDnJqww3NstyVyfoMHUQcvQq72tV", blockTime: 1_700_000_000, signatures: ["PQqV5meTHLCt69mdAVJGW2jB4nLgjARVZZzq2pK166MwqeaFXfK2vEgTPf5vfZxFBgNuiDNk5h5SDDVqWjicJKA"] });
+assert.equal(solanaBlock?.height, 99);
+assert.equal(solanaBlock?.txCount, 1);
+assert.equal(solanaBlock?.time, 1_700_000_000_000);
+assert.equal(parseSolanaBlock(4, null)?.txCount, null);
+assert.equal(parseSolanaBlock(4, null)?.hash, null);
+assert.equal(listingBookFull(500), true);
+assert.equal(listingBookFull(499), false);
+
 void (async () => {
+  const { closeDb } = await import("../lib/server/db");
   const { claimPayment } = await import("../lib/server/payments");
-  const { getListing, saveListing } = await import("../lib/server/listings-store");
+  const { countListings, getListing, saveListing } = await import("../lib/server/listings-store");
   const address = `0x${randomBytes(20).toString("hex")}`;
   const safety = { checks: [], warnings: [], nameSource: "lister" as const };
   const created = await saveListing({
@@ -351,6 +395,23 @@ void (async () => {
     () => quoteListed({ chain: "solana", token: "not-an-address", side: "buy", quote: "usdc", amount: "1", decimals: 6, symbol: "NOPE", taker: null, dest: null, env: {} }),
     /rejected/,
   );
+
+  const evmAccount = privateKeyToAccount(generatePrivateKey());
+  const evmMessage = listingProofMessage({ chain: "ethereum", token: address, lister: evmAccount.address.toLowerCase() });
+  const evmSignature = await evmAccount.signMessage({ message: evmMessage });
+  assert.equal(await signatureMatches("ethereum", evmAccount.address.toLowerCase(), evmMessage, evmSignature), true);
+  assert.equal(await signatureMatches("ethereum", evmAccount.address, `${evmMessage}\nno`, evmSignature), false);
+
+  const solanaKeys = generateKeyPairSync("ed25519");
+  const solanaDer = solanaKeys.publicKey.export({ format: "der", type: "spki" });
+  const solanaAddress = new PublicKey(solanaDer.subarray(solanaDer.length - 32)).toBase58();
+  const solanaMessage = listingProofMessage({ chain: "solana", token: solanaAddress, lister: solanaAddress });
+  const solanaSignature = sign(null, Buffer.from(solanaMessage, "utf8"), solanaKeys.privateKey).toString("base64");
+  assert.equal(await signatureMatches("solana", solanaAddress, solanaMessage, solanaSignature), true);
+  assert.equal(await signatureMatches("solana", solanaAddress, `${solanaMessage}\nno`, solanaSignature), false);
+  const total = await countListings();
+  assert.equal(Number.isInteger(total) && total >= 1, true);
+  await closeDb();
   console.log("emission, parsers, book, yield, fee, refresh, listing, and limit checks passed");
 })().catch((error: unknown) => {
   console.error(error);

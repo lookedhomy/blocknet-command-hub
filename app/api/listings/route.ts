@@ -1,9 +1,12 @@
+import { listingBookFull, LISTING_CAP } from "@/lib/chain-monitor";
 import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
-import { getListing, listListings, markListingBoosted, saveListing } from "@/lib/server/listings-store";
+import { countListings, getListing, listListings, markListingBoosted, saveListing } from "@/lib/server/listings-store";
 import { claimPayment } from "@/lib/server/payments";
+import { signatureMatches } from "@/lib/server/wallet-proof";
 import { gate } from "@/lib/server/gate";
 import { LIST_LIMIT } from "@/lib/server/rate-limit";
 import { normalizePaymentTx } from "@/lib/payments";
+import { listingProofMessage, paymentProofMessage } from "@/lib/wallet-proof";
 import { httpsUrl, isCategory, isListingChain, normalizeAddress, optionalText, tokenName, tokenSymbol } from "@/lib/listings/model";
 import { NextResponse } from "next/server";
 
@@ -30,7 +33,8 @@ export async function GET(request: Request): Promise<NextResponse> {
       return NextResponse.json({ ok: true, listing }, { headers: { "Cache-Control": "no-store" } });
     }
     const listings = await listListings();
-    return NextResponse.json({ ok: true, listings }, { headers: { "Cache-Control": "no-store" } });
+    const total = await countListings();
+    return NextResponse.json({ ok: true, listings, total, cap: LISTING_CAP }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 180) : "listings failed";
     return NextResponse.json({ ok: false, error: message }, { status: 502, headers: { "Cache-Control": "no-store" } });
@@ -58,6 +62,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (description === null || website === null) return NextResponse.json({ ok: false, error: "the description or website was rejected" }, { status: 400 });
   const listedBy = typeof row?.listedBy === "string" && normalizeAddress(chain, row.listedBy) ? normalizeAddress(chain, row.listedBy) : "";
   const paymentTx = typeof row?.paymentTx === "string" ? row.paymentTx.trim() : "";
+  const listerSignature = typeof row?.listerSignature === "string" ? row.listerSignature.trim() : "";
+  const paymentSignature = typeof row?.paymentSignature === "string" ? row.paymentSignature.trim() : "";
   try {
     const facts = await inspectToken(chain, address, {
       name: tokenName(row?.name),
@@ -68,15 +74,26 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (existing) {
       return NextResponse.json({ ok: false, error: "that token is already listed", listing: existing }, { status: 409, headers: { "Cache-Control": "no-store" } });
     }
+    if (listingBookFull(await countListings())) {
+      return NextResponse.json({ ok: false, error: `the community listing book is full at ${LISTING_CAP}. This token was not saved.` }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+    let attributed = "";
     let boosted = false;
     if (paymentTx) {
       const tx = normalizePaymentTx(chain, paymentTx);
-      if (!tx) return NextResponse.json({ ok: false, error: "that transaction hash was rejected" }, { status: 400 });
-      if (listedBy && (await paymentBoosts(chain, tx, listedBy))) {
+      if (!tx || !listedBy) return NextResponse.json({ ok: false, error: "a wallet signature is required before a payment can name a payer" }, { status: 400 });
+      const signed = await signatureMatches(chain, listedBy, paymentProofMessage({ chain, payer: listedBy, tx, tier: "boost", tokenChain: chain, token: address, project: "" }), paymentSignature);
+      if (!signed) return NextResponse.json({ ok: false, error: "the wallet signature does not match the paying address" }, { status: 400 });
+      attributed = listedBy;
+      if (await paymentBoosts(chain, tx, listedBy)) {
         const claimed = await claimPayment(chain, tx, "boost");
         if (!claimed) return NextResponse.json({ ok: false, error: "that transaction was already used" }, { status: 409, headers: { "Cache-Control": "no-store" } });
         boosted = true;
       }
+    } else if (listedBy) {
+      const signed = await signatureMatches(chain, listedBy, listingProofMessage({ chain, token: address, lister: listedBy }), listerSignature);
+      if (!signed) return NextResponse.json({ ok: false, error: "a wallet signature is required before a listing can name a lister" }, { status: 400 });
+      attributed = listedBy;
     }
     const saved = await saveListing({
       chain,
@@ -89,7 +106,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       description,
       website,
       safety: facts.safety,
-      listedBy: listedBy ?? "",
+      listedBy: attributed,
       boosted,
     });
     if (saved === "exists") {

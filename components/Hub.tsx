@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useState } from "react";
+import { CrossChainView } from "@/components/CrossChainView";
 import { DirectoryView } from "@/components/DirectoryView";
 import { FaradayView } from "@/components/FaradayView";
 import { MarketView } from "@/components/MarketView";
@@ -26,6 +27,7 @@ const TABS = [
   { id: "mining", label: "Mining", index: "06" },
   { id: "faraday", label: "Faraday", index: "07" },
   { id: "directory", label: "Directory", index: "08" },
+  { id: "chains", label: "Cross-chain", index: "09" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -95,6 +97,10 @@ export function Hub({ initial }: { initial: Overview }) {
     window.addEventListener("hashchange", apply);
     return () => window.removeEventListener("hashchange", apply);
   }, []);
+
+  useEffect(() => {
+    document.getElementById(`${baseId}-${tab}`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [baseId, tab]);
 
   function choose(next: TabId) {
     setTab(next);
@@ -184,6 +190,9 @@ export function Hub({ initial }: { initial: Overview }) {
       </div>
       <div id={`${baseId}-panel-faraday`} role="tabpanel" aria-labelledby={`${baseId}-faraday`} hidden={tab !== "faraday"}>
         <FaradayView derived={overview.derived} observedAt={overview.chain.fetchedAt} />
+      </div>
+      <div id={`${baseId}-panel-chains`} role="tabpanel" aria-labelledby={`${baseId}-chains`} hidden={tab !== "chains"}>
+        {tab === "chains" ? <CrossChainView block={overview.chain.data?.block ?? null} trades={overview.market.data?.trades ?? []} /> : null}
       </div>
       <div id={`${baseId}-panel-directory`} role="tabpanel" aria-labelledby={`${baseId}-directory`} hidden={tab !== "directory"}>
         <DirectoryView />

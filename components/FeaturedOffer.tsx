@@ -3,11 +3,12 @@
 import { Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 import { useState } from "react";
 import { sendEvmValue } from "@/components/launch/evm-tx";
+import { signPayer } from "@/components/launch/wallet-sign";
 import { asEip1193, type WalletSession } from "@/components/trade/session";
 import { WalletBar } from "@/components/trade/WalletBar";
 import { DEFAULT_EVM_FEE_WALLET, FEATURED_EVM_WEI, FEATURED_SOL_LAMPORTS, KIT_EVM_WEI, KIT_SOL_LAMPORTS, LISTING_FEE_SOL_WALLET } from "@/lib/fees";
 import { SOLANA_RPC } from "@/lib/listings/chains";
-import { CATEGORIES, LISTING_CHAINS, type Category, type ListingChain } from "@/lib/listings/model";
+import { CATEGORIES, LISTING_CHAINS, normalizeAddress, tokenName, type Category, type ListingChain } from "@/lib/listings/model";
 
 type Tier = "featured" | "kit";
 
@@ -88,14 +89,16 @@ export function FeaturedOffer() {
       setNote("Connect the wallet that will pay. The transfer leaves that wallet directly.");
       return;
     }
-    if (!projectName.trim()) {
-      setNote("Enter the project name that should be stored with the payment.");
+    const cleanProject = tokenName(projectName);
+    if (!cleanProject) {
+      setNote("Enter a project name of letters and numbers.");
       return;
     }
     setPending(true);
     setNote(chain === "solana"
       ? `Your wallet will send ${solText} to ${LISTING_FEE_SOL_WALLET}. Decline the prompt to cancel. This page cannot refund it.`
       : `Your wallet will send ${ethText} to ${DEFAULT_EVM_FEE_WALLET}. Decline the prompt to cancel. Gas is shown by the wallet. This page cannot refund it.`);
+    let transferSent = false;
     try {
       let tx = "";
       if (chain === "solana") {
@@ -106,17 +109,30 @@ export function FeaturedOffer() {
         if (!provider || session.family !== "evm") throw new Error("Connect an EVM wallet for this ETH transfer.");
         tx = await sendEvmValue(provider, session.address, chain, price.evm);
       }
+      transferSent = true;
+      const cleanToken = tokenAddress ? normalizeAddress(tokenChain, tokenAddress) : "";
+      if (tokenAddress && !cleanToken) throw new Error("that token address was rejected");
+      setNote("Sign the message that names this wallet as the payer. The address alone is not accepted.");
+      const proof = await signPayer(session, {
+        chain,
+        tx,
+        tier,
+        tokenChain: cleanToken ? tokenChain : "",
+        token: cleanToken ?? "",
+        project: cleanProject,
+      });
       const response = await fetch("/api/listings/feature", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tier,
           chain,
-          payer: session.address,
-          tx,
-          projectName,
-          tokenChain: tokenAddress ? tokenChain : "",
-          tokenAddress,
+          payer: proof.payer,
+          tx: proof.tx,
+          signature: proof.paymentSignature,
+          projectName: cleanProject,
+          tokenChain: cleanToken ? tokenChain : "",
+          tokenAddress: cleanToken ?? "",
           category,
         }),
       });
@@ -126,7 +142,8 @@ export function FeaturedOffer() {
       setNote(row.pinned && row.path ? `Payment verified. The token is pinned at ${row.path}.` : "Payment verified. No token was pinned because the address was empty or the chain read failed.");
       if (tier === "kit") setPack(kitText(projectName, tokenAddress ? tokenChain : "", tokenAddress));
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "the payment was not sent");
+      const message = error instanceof Error ? error.message : "the payment was not sent";
+      setNote(transferSent ? `${message} The transfer may already be sent. It was not recorded, and that transaction was not claimed.` : message);
     } finally {
       setPending(false);
     }

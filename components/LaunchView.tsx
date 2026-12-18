@@ -6,6 +6,7 @@ import { FeaturedOffer } from "@/components/FeaturedOffer";
 import { CreateEvm } from "@/components/launch/CreateEvm";
 import { CreateSolana } from "@/components/launch/CreateSolana";
 import { sendListingFee } from "@/components/launch/evm-tx";
+import { signLister, signPayer } from "@/components/launch/wallet-sign";
 import { asEip1193, type WalletSession } from "@/components/trade/session";
 import { WalletBar } from "@/components/trade/WalletBar";
 import { LISTING_FEE_SOL_LAMPORTS, LISTING_FEE_SOL_WALLET } from "@/lib/fees";
@@ -78,23 +79,44 @@ export function LaunchView() {
       return;
     }
     setPending(true);
+    let transferSent = false;
     try {
       const prior = await fetch(`/api/listings?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(facts.address)}`, { cache: "no-store" });
       const priorBody: unknown = await prior.json();
       const priorRow = priorBody && typeof priorBody === "object" ? (priorBody as { listing?: unknown }) : {};
       if (priorRow.listing) throw new Error("That token is already listed. A second save cannot replace it.");
       let paymentTx = "";
+      let listedBy = "";
+      let listerSignature = "";
+      let paymentSignature = "";
       if (boost) {
         if (!session) throw new Error("Connect the wallet that will pay the optional boost. Leave the box unchecked to list for free.");
         if (chain === "solana") {
           if (session.family !== "solana") throw new Error("Connect the Solana wallet that will send 0.005 SOL.");
           setNote(`Your wallet will send 0.005 SOL to ${LISTING_FEE_SOL_WALLET}. Decline the prompt to cancel.`);
           paymentTx = await paySolBoost(session);
+          transferSent = true;
         } else {
           const provider = asEip1193(session.lookup());
           if (!provider || session.family !== "evm") throw new Error("Connect the EVM wallet that will send 0.0005 ETH.");
           setNote("Your wallet will send 0.0005 ETH to 0xf13a411b288a584D6A4181903857Ba971232D6E3. Decline the prompt to cancel.");
           paymentTx = await sendListingFee(provider, session.address, chain);
+          transferSent = true;
+        }
+        setNote("Sign the message that names this wallet as the payer. The address alone is not accepted.");
+        const proof = await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: facts.address, project: "" });
+        listedBy = proof.payer;
+        paymentTx = proof.tx;
+        paymentSignature = proof.paymentSignature;
+      } else if (session && ((chain === "solana" && session.family === "solana") || (chain !== "solana" && session.family === "evm"))) {
+        setNote("Sign the message to attach this wallet as the lister. Decline to list without a name.");
+        try {
+          const proof = await signLister(session, chain, facts.address);
+          listedBy = proof.lister;
+          listerSignature = proof.listerSignature;
+        } catch {
+          listedBy = "";
+          listerSignature = "";
         }
       }
       const response = await fetch("/api/listings", {
@@ -106,8 +128,10 @@ export function LaunchView() {
           category,
           description,
           website,
-          listedBy: session?.address ?? "",
+          listedBy,
+          listerSignature,
           paymentTx,
+          paymentSignature,
         }),
       });
       const body: unknown = await response.json();
@@ -115,7 +139,8 @@ export function LaunchView() {
       if (!row.ok || !row.path) throw new Error(row.error ?? "the listing was not saved");
       window.location.assign(row.path);
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "the listing was not saved");
+      const message = error instanceof Error ? error.message : "the listing was not saved";
+      setNote(transferSent ? `${message} The transfer may already be sent. The listing was not saved, and that transaction was not claimed.` : message);
       setPending(false);
     }
   }

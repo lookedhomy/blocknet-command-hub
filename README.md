@@ -24,6 +24,7 @@ Server routes proxy the upstreams and keep an in-memory cache of about 45 second
 - `GET /api/pool` — bntpool stats and info
 - `GET /api/nodes` — Blocknet Node Map stats
 - `GET /api/chain` — Blocknet Explorer stats plus the latest block
+- `GET /api/chains` — latest Blocknet blocks beside public Solana, Ethereum, Base, and Arbitrum blocks
 - `GET /api/overview` — all of the above, plus implied market cap and daily emission
 
 SafeTrade is requested with a browser User-Agent. If Cloudflare blocks that direct read, the server retries through the public Jina reader (`https://r.jina.ai/`) and accepts the body only when the relay's final URL matches the SafeTrade endpoint and the JSON matches the expected shape.
@@ -73,9 +74,13 @@ The mining tab keeps the published Seine CPU hashrates. Single GPU, multi-GPU, a
 
 The Faraday tab keeps the live countdown to height 103,680, the one-year window, a longer local checklist, and a 1600×900 countdown card drawn in the browser.
 
+## Cross-chain monitor
+
+The Cross-chain tab places the latest Blocknet blocks and SafeTrade prints beside live Solana, Ethereum, Base, and Arbitrum blocks from public RPCs. It is a monitor. Native BNT does not move onto those chains. A second save of the same token still returns 409. Naming a lister or payer requires a wallet signature. The community list stops at 500 tokens.
+
 ## Featured payments
 
-The Treasury tab reads Ethereum, Base, Arbitrum, and Solana balances for the public marketing wallets. Those wallets are separate from the DEX fee wallet. The burn section shows the standard EVM address `0x000000000000000000000000000000000000dEaD` and does not invent a BNT burn figure. A second save of the same token returns 409. A boost, featured, or launch-kit transaction hash can be used once.
+The Treasury tab reads Ethereum, Base, Arbitrum, and Solana balances for the public marketing wallets. Those wallets are separate from the DEX fee wallet. The burn section shows the standard EVM address `0x000000000000000000000000000000000000dEaD` and does not invent a BNT burn figure. A second save of the same token returns 409. A boost, featured, or launch-kit transaction hash can be used once. The paying wallet also signs a message that includes that hash. A typed address is not accepted.
 
 Launch and Markets show two optional prices: a featured slot of 0.01 SOL or 0.001 ETH, and a launch kit of 0.03 SOL or 0.003 ETH. Both pay the same public wallets as the listing boost. The server records the order only after the chain shows that transfer. A checked token can be marked boosted. The kit text is generated in the browser for the founder to copy. The hub does not file CoinGecko or MiningPoolStats forms.
 

@@ -6,6 +6,18 @@ const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 const published = (process.env.CURSOR_APP_ID?.trim() ?? "") !== "";
 const cache = globalThis as unknown as { dbPool?: pg.Pool; dbLocal?: Promise<PGlite> };
 
+export async function closeDb(): Promise<void> {
+  if (cache.dbPool) {
+    await cache.dbPool.end();
+    cache.dbPool = undefined;
+  }
+  if (cache.dbLocal) {
+    const db = await cache.dbLocal;
+    await db.close();
+    cache.dbLocal = undefined;
+  }
+}
+
 export async function sql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (databaseUrl !== "") {
     cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   AuthorityType,
   MINT_SIZE,
@@ -11,7 +12,7 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
-import { useState } from "react";
+import { signLister, signPayer } from "@/components/launch/wallet-sign";
 import type { WalletSession } from "@/components/trade/session";
 import { toBaseUnits } from "@/lib/dex/catalog";
 import { LISTING_FEE_SOL_LAMPORTS, LISTING_FEE_SOL_WALLET } from "@/lib/fees";
@@ -66,6 +67,7 @@ export function CreateSolana({ session }: { session: WalletSession | null }) {
     }
     setPending(true);
     setNote(boost ? `Your wallet will also send 0.005 SOL to ${LISTING_FEE_SOL_WALLET}. Decline the prompt to cancel.` : "Your wallet pays the Solana network fee. Decline the prompt to cancel.");
+    let chainSent = false;
     try {
       const connection = new Connection(SOLANA_RPC, "confirmed");
       const payer = new PublicKey(session.address);
@@ -88,17 +90,25 @@ export function CreateSolana({ session }: { session: WalletSession | null }) {
       const signed = await signer.signTransaction(tx);
       const signature = await connection.sendRawTransaction(signed.serialize());
       await connection.confirmTransaction({ signature, blockhash: latest.blockhash, lastValidBlockHeight: latest.lastValidBlockHeight }, "confirmed");
+      chainSent = true;
+      const mintAddress = mint.publicKey.toBase58();
+      setNote("Sign the message to attach this wallet. The address alone is not saved.");
+      const proof = boost
+        ? await signPayer(session, { chain: "solana", tx: signature, tier: "boost", tokenChain: "solana", token: mintAddress, project: "" })
+        : await signLister(session, "solana", mintAddress);
       const response = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chain: "solana",
-          address: mint.publicKey.toBase58(),
+          address: mintAddress,
           name: cleanName,
           symbol: cleanSymbol,
           category,
-          listedBy: session.address,
-          paymentTx: boost ? signature : "",
+          listedBy: "payer" in proof ? proof.payer : proof.lister,
+          listerSignature: "listerSignature" in proof ? proof.listerSignature : "",
+          paymentTx: "tx" in proof ? proof.tx : "",
+          paymentSignature: "paymentSignature" in proof ? proof.paymentSignature : "",
         }),
       });
       const body: unknown = await response.json();
@@ -106,7 +116,8 @@ export function CreateSolana({ session }: { session: WalletSession | null }) {
       if (!row.ok || !row.path) throw new Error(row.error ?? "the mint landed, but the listing was not saved");
       window.location.assign(row.path);
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "the mint was not created");
+      const message = error instanceof Error ? error.message : "the mint was not created";
+      setNote(chainSent ? `${message} The mint transaction may already be sent. The listing was not saved.` : message);
       setPending(false);
     }
   }

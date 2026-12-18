@@ -1,10 +1,13 @@
+import { listingBookFull, LISTING_CAP } from "@/lib/chain-monitor";
 import { saveFeaturedOrder } from "@/lib/server/featured-store";
-import { markListingBoosted, saveListing } from "@/lib/server/listings-store";
+import { countListings, getListing, markListingBoosted, saveListing } from "@/lib/server/listings-store";
 import { claimPayment } from "@/lib/server/payments";
+import { signatureMatches } from "@/lib/server/wallet-proof";
 import { gate } from "@/lib/server/gate";
 import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
 import { FEATURED_EVM_WEI, FEATURED_SOL_LAMPORTS, KIT_EVM_WEI, KIT_SOL_LAMPORTS } from "@/lib/fees";
 import { normalizePaymentTx } from "@/lib/payments";
+import { paymentProofMessage } from "@/lib/wallet-proof";
 import { isCategory, isListingChain, normalizeAddress, tokenName } from "@/lib/listings/model";
 import { NextResponse } from "next/server";
 
@@ -43,10 +46,33 @@ export async function POST(request: Request): Promise<NextResponse> {
   const payer = typeof row?.payer === "string" ? normalizeAddress(chain, row.payer) : null;
   const tx = typeof row?.tx === "string" ? normalizePaymentTx(chain, row.tx) : null;
   const projectName = tokenName(row?.projectName);
+  const signature = typeof row?.signature === "string" ? row.signature.trim() : "";
   if (!payer || !tx || !projectName) return NextResponse.json({ ok: false, error: "payer, transaction, and project name are required" }, { status: 400 });
   const tokenChain = typeof row?.tokenChain === "string" && isListingChain(row.tokenChain) ? row.tokenChain : "";
   const tokenAddress = tokenChain && typeof row?.tokenAddress === "string" ? normalizeAddress(tokenChain, row.tokenAddress) : "";
   if (tokenChain && !tokenAddress) return NextResponse.json({ ok: false, error: "that token address was rejected" }, { status: 400 });
+  const signed = await signatureMatches(chain, payer, paymentProofMessage({
+    chain,
+    payer,
+    tx,
+    tier,
+    tokenChain,
+    token: tokenAddress ?? "",
+    project: projectName,
+  }), signature);
+  if (!signed) return NextResponse.json({ ok: false, error: "the wallet signature does not match the paying address" }, { status: 400 });
+  if (tokenChain && tokenAddress) {
+    const current = await getListing(tokenChain, tokenAddress);
+    let total: number;
+    try {
+      total = current ? 0 : await countListings();
+    } catch {
+      return NextResponse.json({ ok: false, error: "the listing count could not be read" }, { status: 502, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!current && listingBookFull(total)) {
+      return NextResponse.json({ ok: false, error: `the community listing book is full at ${LISTING_CAP}. The payment was not recorded.` }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    }
+  }
   const paid = await paymentBoosts(chain, tx, payer, TIERS[tier]);
   if (!paid) return NextResponse.json({ ok: false, error: "the transaction did not pay this tier to the published wallet" }, { status: 400 });
   const claimed = await claimPayment(chain, tx, tier);
