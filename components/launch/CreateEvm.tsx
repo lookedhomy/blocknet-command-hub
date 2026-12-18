@@ -58,8 +58,8 @@ export function CreateEvm({ session }: { session: WalletSession | null }) {
       chainSent = true;
       setNote("Sign the message to attach this wallet. The address alone is not saved.");
       const proof = paymentTx
-        ? await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: receipt.contractAddress, project: "" })
-        : await signLister(session, chain, receipt.contractAddress);
+        ? await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: receipt.contractAddress, project: "", category, description: "", website: "" })
+        : await signLister(session, chain, receipt.contractAddress, { category, description: "", website: "" });
       const response = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

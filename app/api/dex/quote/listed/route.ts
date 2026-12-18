@@ -21,9 +21,8 @@ export async function GET(request: Request): Promise<NextResponse> {
   const side = one(params, "side");
   const quote = one(params, "quote");
   const amount = one(params, "amount");
-  const decimals = Number(one(params, "decimals"));
-  if (!chain || !token || !side || !quote || !amount || !Number.isInteger(decimals)) {
-    return NextResponse.json({ ok: false, error: "chain, token, side, quote, amount, and decimals are required" }, { status: 400 });
+  if (!chain || !token || !side || !quote || !amount) {
+    return NextResponse.json({ ok: false, error: "chain, token, side, quote, and amount are required" }, { status: 400 });
   }
   try {
     const result = await quoteListed({
@@ -32,7 +31,6 @@ export async function GET(request: Request): Promise<NextResponse> {
       side,
       quote,
       amount,
-      decimals,
       symbol: one(params, "symbol") ?? "TOKEN",
       taker: one(params, "taker"),
       dest: one(params, "dest"),

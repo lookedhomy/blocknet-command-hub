@@ -1,6 +1,6 @@
 import { listingBookFull, LISTING_CAP } from "@/lib/chain-monitor";
 import { paymentBoosts, inspectToken } from "@/lib/server/token-read";
-import { countListings, getListing, listListings, markListingBoosted, saveListing } from "@/lib/server/listings-store";
+import { claimBlankListing, countListings, getListing, listListings, markListingBoosted, saveListing } from "@/lib/server/listings-store";
 import { claimPayment } from "@/lib/server/payments";
 import { signatureMatches } from "@/lib/server/wallet-proof";
 import { gate } from "@/lib/server/gate";
@@ -71,18 +71,31 @@ export async function POST(request: Request): Promise<NextResponse> {
     });
     if (!facts.found) return NextResponse.json({ ok: false, error: "no token was found at that address" }, { status: 400 });
     const existing = await getListing(chain, address);
-    if (existing) {
+    const filled = Boolean(existing && (existing.listedBy || existing.description || existing.website));
+    if (filled) {
       return NextResponse.json({ ok: false, error: "that token is already listed", listing: existing }, { status: 409, headers: { "Cache-Control": "no-store" } });
     }
-    if (listingBookFull(await countListings())) {
+    if (!existing && listingBookFull(await countListings())) {
       return NextResponse.json({ ok: false, error: `the community listing book is full at ${LISTING_CAP}. This token was not saved.` }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
+    const textNeedsSignature = description !== "" || website !== "" || category !== "Other" || listedBy !== "";
     let attributed = "";
     let boosted = false;
     if (paymentTx) {
       const tx = normalizePaymentTx(chain, paymentTx);
       if (!tx || !listedBy) return NextResponse.json({ ok: false, error: "a wallet signature is required before a payment can name a payer" }, { status: 400 });
-      const signed = await signatureMatches(chain, listedBy, paymentProofMessage({ chain, payer: listedBy, tx, tier: "boost", tokenChain: chain, token: address, project: "" }), paymentSignature);
+      const signed = await signatureMatches(chain, listedBy, paymentProofMessage({
+        chain,
+        payer: listedBy,
+        tx,
+        tier: "boost",
+        tokenChain: chain,
+        token: address,
+        project: "",
+        category,
+        description,
+        website,
+      }), paymentSignature);
       if (!signed) return NextResponse.json({ ok: false, error: "the wallet signature does not match the paying address" }, { status: 400 });
       attributed = listedBy;
       if (await paymentBoosts(chain, tx, listedBy)) {
@@ -90,10 +103,23 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (!claimed) return NextResponse.json({ ok: false, error: "that transaction was already used" }, { status: 409, headers: { "Cache-Control": "no-store" } });
         boosted = true;
       }
-    } else if (listedBy) {
-      const signed = await signatureMatches(chain, listedBy, listingProofMessage({ chain, token: address, lister: listedBy }), listerSignature);
-      if (!signed) return NextResponse.json({ ok: false, error: "a wallet signature is required before a listing can name a lister" }, { status: 400 });
+    } else if (textNeedsSignature) {
+      if (!listedBy) return NextResponse.json({ ok: false, error: "a wallet signature is required before a category, description, or website can be saved" }, { status: 400 });
+      const signed = await signatureMatches(chain, listedBy, listingProofMessage({ chain, token: address, lister: listedBy, category, description, website }), listerSignature);
+      if (!signed) return NextResponse.json({ ok: false, error: "the wallet signature does not match this listing" }, { status: 400 });
       attributed = listedBy;
+    }
+    const storedCategory = attributed ? category : "Other";
+    const storedDescription = attributed ? description : "";
+    const storedWebsite = attributed ? website : "";
+    if (existing) {
+      const claimed = attributed ? await claimBlankListing({ chain, address, category: storedCategory, description: storedDescription, website: storedWebsite, listedBy: attributed }) : false;
+      if (!claimed) {
+        const listing = await getListing(chain, address);
+        return NextResponse.json({ ok: false, error: "that token is already listed", listing }, { status: 409, headers: { "Cache-Control": "no-store" } });
+      }
+      if (boosted) await markListingBoosted(chain, address);
+      return NextResponse.json({ ok: true, boosted, path: `/token/${chain}/${address}`, token: facts });
     }
     const saved = await saveListing({
       chain,
@@ -102,9 +128,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       symbol: facts.symbol,
       decimals: facts.decimals,
       supply: facts.supply,
-      category,
-      description,
-      website,
+      category: storedCategory,
+      description: storedDescription,
+      website: storedWebsite,
       safety: facts.safety,
       listedBy: attributed,
       boosted,

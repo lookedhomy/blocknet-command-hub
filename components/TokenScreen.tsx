@@ -56,7 +56,6 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
         side,
         quote,
         amount,
-        decimals: String(facts.decimals),
         symbol: facts.symbol,
       });
       void fetch(`/api/dex/quote/listed?${params.toString()}`, { cache: "no-store" })
@@ -84,7 +83,6 @@ function SwapBox({ facts }: { facts: TokenFacts }) {
       side,
       quote,
       amount,
-      decimals: String(facts.decimals),
       symbol: facts.symbol,
       taker: session.address,
     });

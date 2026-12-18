@@ -221,6 +221,15 @@ async function readEvm(chain: ListingChain, address: string): Promise<{ found: b
   }
 }
 
+export async function readTokenDecimals(chain: ListingChain, address: string): Promise<number | null> {
+  if (chain === "solana") {
+    const mint = await readSolana(address).catch(() => null);
+    return mint?.found ? mint.decimals : null;
+  }
+  const evm = await readEvm(chain, address);
+  return evm.found ? evm.decimals : null;
+}
+
 export async function inspectToken(chain: ListingChain, rawAddress: string, submitted?: { name?: string | null; symbol?: string | null }): Promise<TokenFacts> {
   const address = normalizeAddress(chain, rawAddress);
   if (!address) throw new Error("that address is not valid for the selected chain");

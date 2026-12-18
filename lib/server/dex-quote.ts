@@ -5,6 +5,7 @@ import { isPsbtHex, isUnlimitedErc20Approval } from "@/lib/dex/approval";
 import type { DexQuote, UpstreamFee } from "@/lib/dex/types";
 import { feePlan, integratorName, readFeeEnv, type FeePlan } from "@/lib/fees";
 import { LruMap } from "@/lib/server/lru";
+import { readTokenDecimals } from "@/lib/server/token-read";
 
 const JUPITER_ORDER = "https://api.jup.ag/swap/v2/order";
 const LIFI_QUOTE = "https://li.quest/v1/quote";
@@ -367,7 +368,6 @@ export async function quoteListed(input: {
   side: string;
   quote: string;
   amount: string;
-  decimals: number;
   symbol: string;
   taker: string | null;
   dest: string | null;
@@ -378,12 +378,12 @@ export async function quoteListed(input: {
   if (input.quote !== "native" && input.quote !== "usdc") throw new Error("choose the native coin or USDC");
   const address = normalizeAddress(input.chain, input.token);
   if (!address) throw new Error("that token address was rejected");
-  const maxDecimals = input.chain === "solana" ? 9 : 18;
-  if (!Number.isInteger(input.decimals) || input.decimals < 0 || input.decimals > maxDecimals) throw new Error("those decimals cannot be quoted");
+  const decimals = await readTokenDecimals(input.chain, address);
+  if (decimals === null) throw new Error("the token contract did not return decimals, so this quote was not built");
   const quoteAsset = assetById(QUOTE_ASSET[input.chain][input.quote]);
   if (!quoteAsset) throw new Error("that quote asset is not on the allowlist");
   const symbol = tokenSymbol(input.symbol) ?? "TOKEN";
-  const token = listedAsset(input.chain, address, input.decimals, symbol);
+  const token = listedAsset(input.chain, address, decimals, symbol);
   if (token.jupiterMint && token.jupiterMint === quoteAsset.jupiterMint) throw new Error("choose two different assets");
   if (token.lifiToken && token.lifiToken.toLowerCase() === (quoteAsset.lifiToken ?? "").toLowerCase()) throw new Error("choose two different assets");
   const from = input.side === "sell" ? token : quoteAsset;

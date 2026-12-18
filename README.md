@@ -76,7 +76,7 @@ The Faraday tab keeps the live countdown to height 103,680, the one-year window,
 
 ## Cross-chain monitor
 
-The Cross-chain tab places the latest Blocknet blocks and SafeTrade prints beside live Solana, Ethereum, Base, and Arbitrum blocks from public RPCs. It is a monitor. Native BNT does not move onto those chains. A second save of the same token still returns 409. Naming a lister or payer requires a wallet signature. The community list stops at 500 tokens.
+The Cross-chain tab places the latest Blocknet blocks and SafeTrade prints beside live Solana, Ethereum, Base, and Arbitrum blocks from public RPCs. It is a monitor. Native BNT does not move onto those chains. A second save of the same token still returns 409. Naming a lister or payer, or saving a description, website, or category other than Other, requires a wallet signature over that exact text. A listing with no signature is filed under Other with no custom text, and one later signature can fill that blank row. The community list stops at 500 tokens. Listed-token quotes use the decimals read from the contract.
 
 ## Featured payments
 

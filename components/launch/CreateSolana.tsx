@@ -94,8 +94,8 @@ export function CreateSolana({ session }: { session: WalletSession | null }) {
       const mintAddress = mint.publicKey.toBase58();
       setNote("Sign the message to attach this wallet. The address alone is not saved.");
       const proof = boost
-        ? await signPayer(session, { chain: "solana", tx: signature, tier: "boost", tokenChain: "solana", token: mintAddress, project: "" })
-        : await signLister(session, "solana", mintAddress);
+        ? await signPayer(session, { chain: "solana", tx: signature, tier: "boost", tokenChain: "solana", token: mintAddress, project: "", category, description: "", website: "" })
+        : await signLister(session, "solana", mintAddress, { category, description: "", website: "" });
       const response = await fetch("/api/listings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

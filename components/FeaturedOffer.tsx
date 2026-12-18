@@ -120,6 +120,9 @@ export function FeaturedOffer() {
         tokenChain: cleanToken ? tokenChain : "",
         token: cleanToken ?? "",
         project: cleanProject,
+        category,
+        description: "",
+        website: "",
       });
       const response = await fetch("/api/listings/feature", {
         method: "POST",

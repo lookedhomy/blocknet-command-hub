@@ -343,7 +343,7 @@ assert.equal(listingBookFull(499), false);
 void (async () => {
   const { closeDb } = await import("../lib/server/db");
   const { claimPayment } = await import("../lib/server/payments");
-  const { countListings, getListing, saveListing } = await import("../lib/server/listings-store");
+  const { claimBlankListing, countListings, getListing, saveListing } = await import("../lib/server/listings-store");
   const address = `0x${randomBytes(20).toString("hex")}`;
   const safety = { checks: [], warnings: [], nameSource: "lister" as const };
   const created = await saveListing({
@@ -381,6 +381,30 @@ void (async () => {
   assert.equal(stored?.category, "AI");
   assert.equal(stored?.description, "first");
   assert.equal(stored?.boosted, false);
+  const blankAddress = `0x${randomBytes(20).toString("hex")}`;
+  assert.equal(await saveListing({
+    chain: "ethereum",
+    address: blankAddress,
+    name: "Blank",
+    symbol: "BLK",
+    decimals: 18,
+    supply: "1",
+    category: "Other",
+    description: "",
+    website: "",
+    safety,
+    listedBy: "",
+    boosted: false,
+  }), "created");
+  assert.equal(await claimBlankListing({ chain: "ethereum", address: blankAddress, category: "DeFi", description: "signed", website: "https://example.com/", listedBy: "0x0000000000000000000000000000000000000002" }), true);
+  const claimed = await getListing("ethereum", blankAddress);
+  assert.equal(claimed?.category, "DeFi");
+  assert.equal(claimed?.description, "signed");
+  assert.equal(claimed?.website, "https://example.com/");
+  assert.equal(await claimBlankListing({ chain: "ethereum", address: blankAddress, category: "AI", description: "again", website: "", listedBy: "0x0000000000000000000000000000000000000003" }), false);
+  assert.equal((await getListing("ethereum", blankAddress))?.description, "signed");
+  assert.equal(await claimBlankListing({ chain: "ethereum", address, category: "DeFi", description: "nope", website: "", listedBy: "0x0000000000000000000000000000000000000004" }), false);
+  assert.equal((await getListing("ethereum", address))?.description, "first");
   const tx = `0x${randomBytes(32).toString("hex")}`;
   const replay = normalizePaymentTx("ethereum", tx.toUpperCase().replace(/^0X/, "0x"));
   assert.equal(replay, tx);
@@ -392,12 +416,12 @@ void (async () => {
   assert.equal(await claimPayment("solana", solanaTx, "boost"), false);
 
   await assert.rejects(
-    () => quoteListed({ chain: "solana", token: "not-an-address", side: "buy", quote: "usdc", amount: "1", decimals: 6, symbol: "NOPE", taker: null, dest: null, env: {} }),
+    () => quoteListed({ chain: "solana", token: "not-an-address", side: "buy", quote: "usdc", amount: "1", symbol: "NOPE", taker: null, dest: null, env: {} }),
     /rejected/,
   );
 
   const evmAccount = privateKeyToAccount(generatePrivateKey());
-  const evmMessage = listingProofMessage({ chain: "ethereum", token: address, lister: evmAccount.address.toLowerCase() });
+  const evmMessage = listingProofMessage({ chain: "ethereum", token: address, lister: evmAccount.address.toLowerCase(), category: "AI", description: "first", website: "" });
   const evmSignature = await evmAccount.signMessage({ message: evmMessage });
   assert.equal(await signatureMatches("ethereum", evmAccount.address.toLowerCase(), evmMessage, evmSignature), true);
   assert.equal(await signatureMatches("ethereum", evmAccount.address, `${evmMessage}\nno`, evmSignature), false);
@@ -405,7 +429,7 @@ void (async () => {
   const solanaKeys = generateKeyPairSync("ed25519");
   const solanaDer = solanaKeys.publicKey.export({ format: "der", type: "spki" });
   const solanaAddress = new PublicKey(solanaDer.subarray(solanaDer.length - 32)).toBase58();
-  const solanaMessage = listingProofMessage({ chain: "solana", token: solanaAddress, lister: solanaAddress });
+  const solanaMessage = listingProofMessage({ chain: "solana", token: solanaAddress, lister: solanaAddress, category: "Other", description: "", website: "" });
   const solanaSignature = sign(null, Buffer.from(solanaMessage, "utf8"), solanaKeys.privateKey).toString("base64");
   assert.equal(await signatureMatches("solana", solanaAddress, solanaMessage, solanaSignature), true);
   assert.equal(await signatureMatches("solana", solanaAddress, `${solanaMessage}\nno`, solanaSignature), false);

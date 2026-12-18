@@ -11,7 +11,7 @@ import { asEip1193, type WalletSession } from "@/components/trade/session";
 import { WalletBar } from "@/components/trade/WalletBar";
 import { LISTING_FEE_SOL_LAMPORTS, LISTING_FEE_SOL_WALLET } from "@/lib/fees";
 import { SOLANA_RPC } from "@/lib/listings/chains";
-import { CATEGORIES, LISTING_CHAINS, type Category, type ListingChain, type TokenFacts } from "@/lib/listings/model";
+import { CATEGORIES, httpsUrl, LISTING_CHAINS, optionalText, type Category, type ListingChain, type TokenFacts } from "@/lib/listings/model";
 
 type LegacySigner = {
   signTransaction: (tx: Transaction) => Promise<Transaction>;
@@ -83,8 +83,16 @@ export function LaunchView() {
     try {
       const prior = await fetch(`/api/listings?chain=${encodeURIComponent(chain)}&address=${encodeURIComponent(facts.address)}`, { cache: "no-store" });
       const priorBody: unknown = await prior.json();
-      const priorRow = priorBody && typeof priorBody === "object" ? (priorBody as { listing?: unknown }) : {};
-      if (priorRow.listing) throw new Error("That token is already listed. A second save cannot replace it.");
+      const priorRow = priorBody && typeof priorBody === "object" ? (priorBody as { listing?: { listedBy?: string; description?: string; website?: string } | null }) : {};
+      const priorListing = priorRow.listing ?? null;
+      if (priorListing && (priorListing.listedBy || priorListing.description || priorListing.website)) {
+        throw new Error("That token is already listed. A second save cannot replace it.");
+      }
+      const cleanDescription = optionalText(description, 280);
+      const cleanWebsite = httpsUrl(website);
+      if (cleanDescription === null || cleanWebsite === null) throw new Error("The description or website was rejected.");
+      const text = { category, description: cleanDescription, website: cleanWebsite };
+      const textNeedsSignature = cleanDescription !== "" || cleanWebsite !== "" || category !== "Other";
       let paymentTx = "";
       let listedBy = "";
       let listerSignature = "";
@@ -104,20 +112,25 @@ export function LaunchView() {
           transferSent = true;
         }
         setNote("Sign the message that names this wallet as the payer. The address alone is not accepted.");
-        const proof = await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: facts.address, project: "" });
+        const proof = await signPayer(session, { chain, tx: paymentTx, tier: "boost", tokenChain: chain, token: facts.address, project: "", ...text });
         listedBy = proof.payer;
         paymentTx = proof.tx;
         paymentSignature = proof.paymentSignature;
       } else if (session && ((chain === "solana" && session.family === "solana") || (chain !== "solana" && session.family === "evm"))) {
-        setNote("Sign the message to attach this wallet as the lister. Decline to list without a name.");
+        setNote(textNeedsSignature
+          ? "Sign the message to save this category, description, and website."
+          : "Sign the message to attach this wallet as the lister. Decline to file the token under Other with no text.");
         try {
-          const proof = await signLister(session, chain, facts.address);
+          const proof = await signLister(session, chain, facts.address, text);
           listedBy = proof.lister;
           listerSignature = proof.listerSignature;
-        } catch {
+        } catch (error) {
+          if (textNeedsSignature) throw error instanceof Error ? error : new Error("A wallet signature is required before a category, description, or website can be saved.");
           listedBy = "";
           listerSignature = "";
         }
+      } else if (textNeedsSignature) {
+        throw new Error("Connect the wallet for this chain and sign before a category, description, or website can be saved.");
       }
       const response = await fetch("/api/listings", {
         method: "POST",
@@ -125,9 +138,9 @@ export function LaunchView() {
         body: JSON.stringify({
           chain,
           address: facts.address,
-          category,
-          description,
-          website,
+          category: text.category,
+          description: text.description,
+          website: text.website,
           listedBy,
           listerSignature,
           paymentTx,
@@ -149,7 +162,7 @@ export function LaunchView() {
     <section data-testid="launch-root">
       <div className="panel">
         <div className="panel-h"><div><p className="kicker">Permissionless</p><h2>Launch & List</h2></div></div>
-        <p className="sub">Paste an existing mint or contract, or create a new fixed supply. A standard listing is free. The boost is a separate on-chain transfer you can leave off.</p>
+        <p className="sub">Paste an existing mint or contract, or create a new fixed supply. A standard listing is free. Saving a category other than Other, a description, or a website needs a signature from the wallet for that chain. The boost is a separate on-chain transfer you can leave off.</p>
         <WalletBar session={session} onSession={setSession} />
       </div>
       <section className="panel">

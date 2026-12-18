@@ -36,11 +36,11 @@ export async function signWalletMessage(session: WalletSession, message: string)
   throw new Error("connect a Solana or EVM wallet before a name is attached");
 }
 
-export async function signLister(session: WalletSession, chain: ListingChain, token: string): Promise<{ lister: string; listerSignature: string }> {
+export async function signLister(session: WalletSession, chain: ListingChain, token: string, text: { category: string; description: string; website: string }): Promise<{ lister: string; listerSignature: string }> {
   const lister = normalizeAddress(chain, session.address);
   if (!lister) throw new Error("that wallet address was rejected");
   if ((chain === "solana") !== (session.family === "solana")) throw new Error("connect the wallet for this chain");
-  const listerSignature = await signWalletMessage(session, listingProofMessage({ chain, token, lister }));
+  const listerSignature = await signWalletMessage(session, listingProofMessage({ chain, token, lister, ...text }));
   return { lister, listerSignature };
 }
 
@@ -51,6 +51,9 @@ export async function signPayer(session: WalletSession, input: {
   tokenChain: string;
   token: string;
   project: string;
+  category: string;
+  description: string;
+  website: string;
 }): Promise<{ payer: string; tx: string; paymentSignature: string }> {
   const payer = normalizeAddress(input.chain, session.address);
   const tx = normalizePaymentTx(input.chain, input.tx);

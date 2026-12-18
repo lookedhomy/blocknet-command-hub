@@ -108,6 +108,27 @@ export async function saveListing(input: {
   return rows.length > 0 ? "created" : "exists";
 }
 
+export async function claimBlankListing(input: {
+  chain: string;
+  address: string;
+  category: Category;
+  description: string;
+  website: string;
+  listedBy: string;
+}): Promise<boolean> {
+  const rows = await sql<{ address: string }>(
+    `update listings
+     set category = $3, description = $4, website = $5, listed_by = $6
+     where chain = $1 and address = $2
+       and listed_by = ''
+       and description = ''
+       and website = ''
+     returning address`,
+    [input.chain, input.address, input.category, input.description, input.website, input.listedBy],
+  );
+  return rows.length > 0;
+}
+
 export async function markListingBoosted(chain: string, address: string): Promise<void> {
   await sql("update listings set boosted = true where chain = $1 and address = $2", [chain, address]);
 }

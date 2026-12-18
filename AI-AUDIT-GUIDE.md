@@ -21,7 +21,8 @@ Source: [https://github.com/lookedhomy/blocknet-command-hub](https://github.com/
 | `lib/server/token-read.ts` | Fixed RPC and market hosts. SPL mint and ERC-20 reads. Boost payment check |
 | `lib/server/listings-store.ts` | First insert wins. A later save does not replace category, description, website, safety, or the lister. A verified payment can still set boosted |
 | `lib/server/payments.ts` and `migrations/003_security_hardening.sql` | One normalized transaction hash per chain for boost, featured, and launch-kit payments |
-| `lib/server/wallet-proof.ts` | EVM `personal_sign` and Solana message checks before a lister or payer address is stored |
+| `lib/server/wallet-proof.ts` | EVM `personal_sign` and Solana message checks. The signature covers the wallet plus the category, description, and website |
+| `lib/server/dex-quote.ts` | Listed-token quotes read decimals from the token contract |
 | `lib/server/chain-monitor.ts` | Live public block samples. A failed chain stays empty |
 | `lib/liquidity-zones.ts` | Bid and ask VWAP caps from the returned book only. A zone the book does not reach stays empty |
 | `lib/server/treasury.ts` | Public RPC balances for the published treasury addresses. A failed read stays empty |
