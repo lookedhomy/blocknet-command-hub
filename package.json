@@ -4,18 +4,21 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx scripts/check.ts"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@reown/appkit": "^2.0.0",
     "@reown/appkit-adapter-solana": "^2.0.0",
     "@reown/appkit-adapter-wagmi": "^2.0.0",
+    "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.98.4",
     "@tanstack/react-query": "^5.108.8",
     "next": "15.5.31",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "viem": "^2.58.14",
@@ -23,9 +26,11 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "puppeteer-core": "^24.15.0",
+    "solc": "^0.9.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
   }

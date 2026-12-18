@@ -1,3 +1,4 @@
+import { EXECUTE_LIMIT, RATE_WINDOW_MS, clientAddress, slidingWindow } from "@/lib/server/rate-limit";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -11,6 +12,13 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  const limit = slidingWindow(`execute:${clientAddress(request.headers)}`, EXECUTE_LIMIT, RATE_WINDOW_MS);
+  if (!limit.allowed) {
+    return NextResponse.json(
+      { ok: false, error: "too many swap submissions" },
+      { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(limit.retryAfterSec) } },
+    );
+  }
   let body: unknown;
   try {
     body = await request.json();

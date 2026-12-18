@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { fillAsks } from "../lib/bnt-fill";
 import { isPsbtHex, isUnlimitedErc20Approval } from "../lib/dex/approval";
 import { blockRewardBnt, emittedSupplyBnt, getBlockRewardAtomic, totalEmittedAtomic } from "../lib/emission";
-import { configuredFeeBps, evmFeeWallet, feePlan, integratorName, safeTradeUrl, solFeeWallet, walletConnectProjectId } from "../lib/fees";
+import { contentSecurityPolicy } from "../lib/csp";
+import { fixedSupplyDeployData } from "../lib/evm/deploy";
+import { DEFAULT_EVM_FEE_WALLET, LISTING_FEE_SOL_WALLET, configuredFeeBps, evmFeeWallet, feePlan, integratorName, safeTradeUrl, solFeeWallet, walletConnectProjectId } from "../lib/fees";
+import { decodeAbiText, decodeAbiUint } from "../lib/listings/abi";
+import { parseSplMint } from "../lib/listings/mint";
+import { normalizeAddress, plainText, tokenSymbol } from "../lib/listings/model";
+import { quoteListed } from "../lib/server/dex-quote";
+import { LruMap } from "../lib/server/lru";
+import { clientAddress, slidingWindow } from "../lib/server/rate-limit";
 import { summarizeBook } from "../lib/market-math";
 import { dailyYield, projectYield } from "../lib/mining";
 import { parseExplorerStats, parseTicker } from "../lib/parse";
@@ -111,7 +119,8 @@ assert.equal(configuredFeeBps("10000"), 100);
 
 const evm = "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B";
 const sol = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-assert.equal(evmFeeWallet(undefined), null);
+assert.equal(evmFeeWallet(undefined), DEFAULT_EVM_FEE_WALLET);
+assert.equal(evmFeeWallet(""), DEFAULT_EVM_FEE_WALLET);
 assert.equal(evmFeeWallet("your-wallet"), null);
 assert.equal(evmFeeWallet("0x0000000000000000000000000000000000000000"), null);
 assert.equal(evmFeeWallet(evm), evm);
@@ -134,7 +143,12 @@ assert.match(tooSmall.label, /50 bps/);
 const evmPlan = feePlan("lifi-evm", { evmWallet: evm, feeBps: "100" });
 assert.equal(evmPlan.bps, 100);
 assert.equal(evmPlan.recipient, evm);
-assert.equal(feePlan("lifi-evm", { feeBps: "100" }).label, "0% fee — integrator wallet not configured yet");
+const fallbackFee = feePlan("lifi-evm", { feeBps: "100" });
+assert.equal(fallbackFee.bps, 100);
+assert.equal(fallbackFee.recipient, DEFAULT_EVM_FEE_WALLET);
+assert.match(fallbackFee.label, /1\.00%/);
+assert.equal(feePlan("lifi-evm", { evmWallet: "placeholder", feeBps: "100" }).bps, 0);
+assert.equal(feePlan("lifi-evm", { evmWallet: "placeholder", feeBps: "100" }).label, "0% fee — integrator wallet not configured yet");
 assert.match(feePlan("lifi-other", { evmWallet: evm }).label, /cannot pay the configured EVM fee wallet/);
 
 assert.equal(integratorName("Not Valid"), "blocknet-command-hub");
@@ -170,4 +184,70 @@ assert.equal(isPsbtHex("70736274abcd"), true);
 assert.equal(isPsbtHex("0x70736274"), true);
 assert.equal(isPsbtHex("deadbeef"), false);
 
-console.log("emission, parsers, book, yield, fee, and refresh checks passed");
+const lru = new LruMap<string>(2);
+lru.set("a", "1");
+lru.set("b", "2");
+assert.equal(lru.get("a"), "1");
+lru.set("c", "3");
+assert.equal(lru.get("b"), undefined);
+assert.equal(lru.size, 2);
+
+const windowKey = "quote:unit-window";
+assert.equal(slidingWindow(windowKey, 2, 1_000, 1_000_000).allowed, true);
+assert.equal(slidingWindow(windowKey, 2, 1_000, 1_000_010).allowed, true);
+const blocked = slidingWindow(windowKey, 2, 1_000, 1_000_020);
+assert.equal(blocked.allowed, false);
+assert.ok(blocked.retryAfterSec >= 1);
+assert.equal(slidingWindow(windowKey, 2, 1_000, 1_001_001).allowed, true);
+assert.equal(clientAddress(new Headers({ "x-forwarded-for": "1.2.3.4, 5.6.7.8" })), "5.6.7.8");
+assert.equal(clientAddress(new Headers({ "x-real-ip": "9.9.9.9", "x-forwarded-for": "1.1.1.1" })), "9.9.9.9");
+assert.equal(clientAddress(new Headers()), "unknown");
+
+const httpsPolicy = contentSecurityPolicy("abc+/=", "https:");
+const scriptSrc = httpsPolicy.split(";").map((part) => part.trim()).find((part) => part.startsWith("script-src"));
+assert.ok(scriptSrc?.includes("'nonce-abc+/='"));
+assert.ok(scriptSrc?.includes("'strict-dynamic'"));
+assert.equal(scriptSrc?.includes("unsafe-eval"), false);
+assert.equal(scriptSrc?.includes("unsafe-inline"), false);
+assert.match(httpsPolicy, /connect-src 'self'.*walletconnect\.com/);
+assert.match(httpsPolicy, /frame-ancestors 'none'/);
+assert.match(httpsPolicy, /upgrade-insecure-requests/);
+assert.equal(contentSecurityPolicy("abc", "http:").includes("upgrade-insecure-requests"), false);
+assert.match(httpsPolicy, /api\.mainnet-beta\.solana\.com/);
+
+assert.equal(plainText("<b>hi</b>", 20), "bhi/b");
+assert.equal(plainText("ok", 2), "ok");
+assert.equal(tokenSymbol("BNT!"), null);
+assert.equal(tokenSymbol("BNT"), "BNT");
+assert.equal(normalizeAddress("ethereum", "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B"), "0xab5801a7d398351b8be11c439e05c5b3259aec9b");
+assert.equal(normalizeAddress("solana", "0xabc"), null);
+assert.equal(solFeeWallet(LISTING_FEE_SOL_WALLET), LISTING_FEE_SOL_WALLET);
+
+const mintBytes = new Uint8Array(82);
+mintBytes[44] = 6;
+mintBytes[45] = 1;
+new DataView(mintBytes.buffer).setBigUint64(36, 1000n, true);
+const parsedMint = parseSplMint(mintBytes);
+assert.equal(parsedMint?.decimals, 6);
+assert.equal(parsedMint?.supply, 1000n);
+assert.equal(parsedMint?.mintAuthority, null);
+assert.equal(parsedMint?.freezeAuthority, null);
+
+assert.equal(decodeAbiUint(`0x${"0".repeat(63)}1`), 1n);
+const bntWord = Buffer.from("BNT").toString("hex").padEnd(64, "0");
+assert.equal(decodeAbiText(`0x${"0".repeat(62)}20${"0".repeat(63)}3${bntWord}`), "BNT");
+
+const bytecode = fixedSupplyDeployData("Test Token", "TEST", "1");
+assert.equal(bytecode.startsWith("0x"), true);
+assert.ok(bytecode.length > 200);
+
+void (async () => {
+  await assert.rejects(
+    () => quoteListed({ chain: "solana", token: "not-an-address", side: "buy", quote: "usdc", amount: "1", decimals: 6, symbol: "NOPE", taker: null, dest: null, env: {} }),
+    /rejected/,
+  );
+  console.log("emission, parsers, book, yield, fee, refresh, listing, and limit checks passed");
+})().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

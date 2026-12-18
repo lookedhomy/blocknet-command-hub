@@ -1,21 +1,33 @@
 import { assetById, quoteRail, toBaseUnits, type Asset, type AssetFamily } from "@/lib/dex/catalog";
+import { CHAIN_META } from "@/lib/listings/chains";
+import { isListingChain, normalizeAddress, tokenSymbol, type ListingChain } from "@/lib/listings/model";
 import { isPsbtHex, isUnlimitedErc20Approval } from "@/lib/dex/approval";
 import type { DexQuote, UpstreamFee } from "@/lib/dex/types";
 import { feePlan, integratorName, readFeeEnv, type FeePlan } from "@/lib/fees";
+import { LruMap } from "@/lib/server/lru";
 
 const JUPITER_ORDER = "https://api.jup.ag/swap/v2/order";
 const LIFI_QUOTE = "https://li.quest/v1/quote";
 const ESTIMATE_EVM = "0x1111111111111111111111111111111111111111";
 const ESTIMATE_BTC = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const QUOTE_TTL_MS = 20_000;
+const MAX_QUOTE_CACHE = 64;
+const MAX_INFLIGHT = 32;
 const MAX_BODY = 1_500_000;
+
+export class QuoteBusyError extends Error {
+  constructor() {
+    super("the quote queue is full, try again shortly");
+    this.name = "QuoteBusyError";
+  }
+}
 
 const EVM_ADDRESS = /^0x[a-fA-F0-9]{40}$/;
 const SOL_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const BTC_ADDRESS = /^(bc1[a-z0-9]{20,90}|[13][a-km-zA-HJ-NP-Z1-9]{24,40})$/i;
 
 type CacheEntry = { at: number; quote: DexQuote };
-const cache = new Map<string, CacheEntry>();
+const cache = new LruMap<CacheEntry>(MAX_QUOTE_CACHE);
 const inflight = new Map<string, Promise<DexQuote>>();
 let nextUpstreamAt = 0;
 
@@ -274,6 +286,67 @@ async function lifiQuote(
   };
 }
 
+const QUOTE_ASSET: Record<ListingChain, { native: string; usdc: string }> = {
+  solana: { native: "sol-sol", usdc: "sol-usdc" },
+  ethereum: { native: "eth-eth", usdc: "eth-usdc" },
+  base: { native: "base-eth", usdc: "base-usdc" },
+  arbitrum: { native: "arb-eth", usdc: "arb-usdc" },
+};
+
+function listedAsset(chain: ListingChain, address: string, decimals: number, symbol: string): Asset {
+  const meta = CHAIN_META[chain];
+  return {
+    id: `listed-${chain}-${address}`,
+    symbol,
+    chainName: meta.name,
+    family: chain === "solana" ? "solana" : "evm",
+    decimals,
+    jupiterMint: chain === "solana" ? address : null,
+    lifiChain: meta.chainId === null ? null : String(meta.chainId),
+    lifiToken: chain === "solana" ? null : address,
+  };
+}
+
+async function runQuote(from: Asset, to: Asset, amount: string, takerRaw: string | null, destRaw: string | null, env: Record<string, string | undefined>): Promise<DexQuote> {
+  const rail = quoteRail(from, to);
+  if (!rail) throw new Error("choose two different assets");
+  const base = toBaseUnits(amount, from.decimals);
+  if (!base) throw new Error("enter an amount with at most the token's decimals");
+  const taker = addressMatches(from.family, takerRaw) ? takerRaw : null;
+  const dest = addressMatches(to.family, destRaw) ? destRaw : null;
+  const feeEnv = readFeeEnv(env);
+  const kind = rail === "jupiter" ? "jupiter" : from.family === "evm" ? "lifi-evm" : "lifi-other";
+  const plan = feePlan(kind, feeEnv);
+  const key = [rail, from.id, to.id, base, taker ?? "", dest ?? "", plan.bps, plan.recipient ?? ""].join("|");
+  const now = Date.now();
+  const hit = cache.get(key);
+  if (hit && now - hit.at < QUOTE_TTL_MS) return hit.quote;
+  if (hit) cache.delete(key);
+  const pending = inflight.get(key);
+  if (pending) return pending;
+  if (inflight.size >= MAX_INFLIGHT) throw new QuoteBusyError();
+  const job = (async () => {
+    await paceUpstream();
+    if (rail === "jupiter") return jupiterQuote(from, to, base, taker, plan);
+    if (rail === "lifi") return lifiQuote(from, to, base, taker, dest, plan, integratorName(feeEnv.integrator));
+    const unreachable: never = rail;
+    return unreachable;
+  })()
+    .then((quote) => {
+      const stamped = Date.now();
+      for (const [entryKey, entry] of cache.entries()) {
+        if (stamped - entry.at >= QUOTE_TTL_MS) cache.delete(entryKey);
+      }
+      cache.set(key, { at: stamped, quote });
+      return quote;
+    })
+    .finally(() => {
+      inflight.delete(key);
+    });
+  inflight.set(key, job);
+  return job;
+}
+
 export async function quoteDex(input: {
   fromId: string;
   toId: string;
@@ -285,34 +358,35 @@ export async function quoteDex(input: {
   const from = assetById(input.fromId);
   const to = assetById(input.toId);
   if (!from || !to) throw new Error("that asset is not on the allowlist");
-  const rail = quoteRail(from, to);
-  if (!rail) throw new Error("choose two different assets");
-  const base = toBaseUnits(input.amount, from.decimals);
-  if (!base) throw new Error("enter an amount with at most the token's decimals");
-  const taker = addressMatches(from.family, input.taker) ? input.taker : null;
-  const dest = addressMatches(to.family, input.dest) ? input.dest : null;
-  const feeEnv = readFeeEnv(input.env);
-  const kind = rail === "jupiter" ? "jupiter" : from.family === "evm" ? "lifi-evm" : "lifi-other";
-  const plan = feePlan(kind, feeEnv);
-  const key = [rail, from.id, to.id, base, taker ?? "", dest ?? "", plan.bps, plan.recipient ?? ""].join("|");
-  const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < QUOTE_TTL_MS) return hit.quote;
-  const pending = inflight.get(key);
-  if (pending) return pending;
-  const job = (async () => {
-    await paceUpstream();
-    if (rail === "jupiter") return jupiterQuote(from, to, base, taker, plan);
-    if (rail === "lifi") return lifiQuote(from, to, base, taker, dest, plan, integratorName(feeEnv.integrator));
-    const unreachable: never = rail;
-    return unreachable;
-  })()
-    .then((quote) => {
-      cache.set(key, { at: Date.now(), quote });
-      return quote;
-    })
-    .finally(() => {
-      inflight.delete(key);
-    });
-  inflight.set(key, job);
-  return job;
+  return runQuote(from, to, input.amount, input.taker, input.dest, input.env);
+}
+
+export async function quoteListed(input: {
+  chain: string;
+  token: string;
+  side: string;
+  quote: string;
+  amount: string;
+  decimals: number;
+  symbol: string;
+  taker: string | null;
+  dest: string | null;
+  env: Record<string, string | undefined>;
+}): Promise<DexQuote> {
+  if (!isListingChain(input.chain)) throw new Error("that chain is not listed");
+  if (input.side !== "buy" && input.side !== "sell") throw new Error("choose buy or sell");
+  if (input.quote !== "native" && input.quote !== "usdc") throw new Error("choose the native coin or USDC");
+  const address = normalizeAddress(input.chain, input.token);
+  if (!address) throw new Error("that token address was rejected");
+  const maxDecimals = input.chain === "solana" ? 9 : 18;
+  if (!Number.isInteger(input.decimals) || input.decimals < 0 || input.decimals > maxDecimals) throw new Error("those decimals cannot be quoted");
+  const quoteAsset = assetById(QUOTE_ASSET[input.chain][input.quote]);
+  if (!quoteAsset) throw new Error("that quote asset is not on the allowlist");
+  const symbol = tokenSymbol(input.symbol) ?? "TOKEN";
+  const token = listedAsset(input.chain, address, input.decimals, symbol);
+  if (token.jupiterMint && token.jupiterMint === quoteAsset.jupiterMint) throw new Error("choose two different assets");
+  if (token.lifiToken && token.lifiToken.toLowerCase() === (quoteAsset.lifiToken ?? "").toLowerCase()) throw new Error("choose two different assets");
+  const from = input.side === "sell" ? token : quoteAsset;
+  const to = input.side === "sell" ? quoteAsset : token;
+  return runQuote(from, to, input.amount, input.taker, input.dest, input.env);
 }

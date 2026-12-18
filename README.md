@@ -34,9 +34,36 @@ Implied market cap is emitted supply times last price. Daily emission in USD is 
 
 The Trade tab quotes allowlisted pairs without taking custody. Solana pairs use Jupiter's public order API. EVM and cross-chain pairs, including native BTC, use LI.FI. Quotes work before a wallet is connected. A transaction is built only after the matching wallet is connected, and the visitor signs it in that wallet.
 
-The integrator fee defaults to 100 bps (1.00%) and is sent only when the matching public fee wallet is set. An empty wallet quotes at 0% and the quote shows `0% fee — integrator wallet not configured yet`. See `.env.example` and `SECURITY.md`.
+The integrator fee defaults to 100 bps (1.00%). EVM quotes use `0xf13a411b288a584D6A4181903857Ba971232D6E3` when `NEXT_PUBLIC_EVM_FEE_WALLET` is empty, and only after LI.FI echoes that address. Solana quotes stay at 0% until `NEXT_PUBLIC_SOL_FEE_WALLET` is a Jupiter referral account. See `.env.example` and `SECURITY.md`.
 
 Native Blocknet Privacy (BNT) is not part of those swap routes. The tab warns that BNT is its own chain, then offers a SOL, ETH, BTC, or USDC preset into USDT and a fill estimate against the live SafeTrade BNT/USDT asks. The order itself is placed on SafeTrade.
+
+## Launch & List
+
+The Launch & List tab lets a connected wallet list an existing Solana SPL mint or an Ethereum, Base, or Arbitrum ERC-20. The server reads the mint or contract and a public market feed (Dexscreener, then GeckoTerminal when Dexscreener has no price). It stores the listing and opens `/token/[chain]/[address]`. A standard listing is free.
+
+The same tab can create a token in the visitor's wallet:
+
+- Solana uses Token program instructions (`initializeMint2`, an associated token account, `mintTo`, and optional authority revokes). The mint key is generated in the browser, partially signs the transaction, and is not sent to the server.
+- Base, Ethereum, and Arbitrum deploy the fixed-supply bytecode compiled from `contracts/FixedSupplyERC20.sol`. The whole supply goes to the deployer. There is no owner and no mint function. The wallet shows the gas.
+
+An optional boost is a separate transfer the visitor can leave unchecked: 0.005 SOL to `hBamFv4w33vxdRY2HrsqeK39GKUtge8APzGpnyqAMWd`, or 0.0005 ETH to `0xf13a411b288a584D6A4181903857Ba971232D6E3`. The Solana address is not a Jupiter referral account. Do not put it in `NEXT_PUBLIC_SOL_FEE_WALLET`.
+
+Each token page shows live price, change, volume, liquidity, and FDV when a pool exists, and `—` when it does not. The swap widget quotes that token against the native coin or USDC on the same chain. Solana uses Jupiter. EVM uses LI.FI, with the same 1% integrator fee. Bid and ask ladders are shown only for the native BNT/USDT SafeTrade book. Other pages say there is no public order book and link to pool-seeding sites. A button draws a 1600×900 announcement card in the browser and copies a post that links back to the token page.
+
+The Markets tab pins native BNT, then lists community tokens. Filters cover chain and the categories AI, PoW, Privacy, DeFi, and Other.
+
+Listings persist in Postgres when `DATABASE_URL` is set (`cursor-app.json` declares that database). A local run without that variable uses embedded Postgres in `.pglite/` during development and memory during `next start`.
+
+## Aggregator API
+
+These routes are read-only, cached for about 45 seconds, and rate limited:
+
+- `GET /api/v1/pairs` — active markets, including `BNT_USDT` and community listings
+- `GET /api/v1/tickers` — CoinGecko-shaped tickers (`ticker_id`, `base_currency`, `target_currency`, `last_price`, `base_volume`, `target_volume`, `bid`, `ask`, `high`, `low`). A ticker is omitted when no live price was read
+- `GET /api/v1/orderbook?ticker_id=BNT_USDT` — CoinGecko-shaped `bids` and `asks`. Other ticker ids return empty arrays. The hub does not invent depth for an AMM pool
+
+The Markets tab links to the same routes.
 
 ## Open source
 

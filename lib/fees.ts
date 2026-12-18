@@ -10,6 +10,12 @@ const KNOWN_MINTS = new Set([
 ]);
 
 export const DEFAULT_FEE_BPS = 100;
+/** Published EVM fee recipient. Used when NEXT_PUBLIC_EVM_FEE_WALLET is unset. */
+export const DEFAULT_EVM_FEE_WALLET = "0xf13a411b288a584D6A4181903857Ba971232D6E3";
+/** Plain SOL recipient for the optional listing boost. This is not a Jupiter referral account. */
+export const LISTING_FEE_SOL_WALLET = "hBamFv4w33vxdRY2HrsqeK39GKUtge8APzGpnyqAMWd";
+export const LISTING_FEE_SOL_LAMPORTS = 5_000_000;
+export const LISTING_FEE_EVM_WEI = 500_000_000_000_000n;
 export const DEFAULT_INTEGRATOR = "blocknet-command-hub";
 export const DEFAULT_SAFETRADE_URL = "https://safetrade.com/crypto/bnt";
 export const AUDIT_REPO_URL = "https://github.com/lookedhomy/blocknet-command-hub";
@@ -43,7 +49,8 @@ export function configuredFeeBps(raw: string | undefined): number {
 
 export function evmFeeWallet(raw: string | undefined): string | null {
   const value = clean(raw);
-  if (!value || PLACEHOLDER.test(value) || !EVM_ADDRESS.test(value) || ZERO_ADDRESS.test(value)) return null;
+  if (!value) return DEFAULT_EVM_FEE_WALLET;
+  if (PLACEHOLDER.test(value) || !EVM_ADDRESS.test(value) || ZERO_ADDRESS.test(value)) return null;
   return value;
 }
 
